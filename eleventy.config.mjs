@@ -169,6 +169,8 @@ export default async function (eleventyConfig) {
   eleventyConfig.addPassthroughCopy({
     "./dist": "build/",
     "./docs/public": "/",
+    // The guide for AI agents is published at /llms.txt
+    "./AGENTS.md": "llms.txt",
   });
 
   eleventyConfig.on("eleventy.after", async ({ dir, results }) => {
