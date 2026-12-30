@@ -17,6 +17,8 @@ import { browserMessage, exposeFormProps } from "../../utils/form";
 import { ReadyController } from "../../utils/ready-controller";
 import { looksLikeMarkdown, markdownToHtml } from "./convert/markdown";
 import { closestCodeBlock, deleteAcross, insertFragment, wrapLooseText } from "./editing/blocks";
+import { copyOf } from "./editing/clipboard";
+import { pageBreakElement } from "./editing/dom";
 import { clearHighlights, DEFAULT_LANGUAGES, highlightCode } from "./editing/code";
 import { COMMANDS, commandForInput, CommandContext, DEFAULT_TOOLBAR, matches, parseToolbar } from "./editing/commands";
 import { atBlockEnd, atBlockStart, atomAfter, atomBefore, handleKey } from "./editing/input";
@@ -40,6 +42,9 @@ import {
   insertFigure,
   insertMediaFile,
   isAccepted,
+  MEDIA_SELECTOR,
+  mediaIn,
+  stripMedia,
   setAltText,
   setCaption,
   setEmbedCover,
@@ -47,6 +52,7 @@ import {
   setMediaWidth,
   splitImagesOut,
 } from "./editing/media";
+import type { RefusedKind, RefusedSource } from "./editing/media";
 import { DEFAULT_EMBED_PROVIDERS, embedFromText } from "./convert/embed";
 import type { EmbedProvider } from "./convert/embed";
 import { attachResize } from "./ui/media-resize";
@@ -87,6 +93,10 @@ import { createSymbolPicker } from "./ui/symbol-picker";
 import { shortcutText, ToolbarButton } from "./ui/toolbar";
 import { adoptChatStyles } from "../../utils/chat-styles";
 
+
+const fileKind = (file: File): RefusedKind =>
+  file.type.startsWith("image/") ? "image" : file.type.startsWith("video/") ? "video" : "file";
+
 /** The text of the elements in a slot, or null when nothing is slotted */
 function textOf(slot?: HTMLSlotElement): string | null {
   const text = slot?.assignedElements().map((el) => el.textContent?.trim() ?? "").join(" ").trim();
@@ -105,14 +115,6 @@ function idOf(el: HTMLElement) {
 }
 
 /** How long typing pauses before it's saved as one undo step */
-/** Sanitized, normalized and ready to insert: pasted, templated or imported HTML */
-function sanitizedFragment(html: string): DocumentFragment {
-  const fragment = sanitize(html);
-  normalize(fragment);
-  markPieces(fragment);
-  return fragment;
-}
-
 const TYPING_UNDO_MS = 500;
 /** How long typing pauses before code blocks are colored again */
 const HIGHLIGHT_MS = 150;
@@ -258,6 +260,22 @@ export class RichText extends ReadyController implements EditorHost {
   /** Looks up existing tags for `#`. Set it as a property. Typing a new name also offers to create that tag. */
   @Prop() tags?: (query: string) => TriggerItem[] | Promise<TriggerItem[]>;
 
+  /**
+   * `paper` shows the writing area as a US Letter sheet, 8.5in wide with 1in margins, on a muted background. The
+   * `--editor-page-*` properties set its typography. It doesn't show where pages end, and the compact variant ignores it.
+   * Unset, or `fluid`, the writing area fills the editor.
+   */
+  @Prop({ reflect: true }) layout?: "fluid" | "paper";
+
+  /**
+   * Refuses pictures, video, files, embeds and task checkboxes: the toolbar doesn't offer them, and pasted, dropped
+   * or set content loses them but keeps its text. `orbMediaRefused` says what was turned away.
+   */
+  @Prop() refuseMedia = false;
+
+  /** Characters the special characters picker shows first, separated by spaces, such as `§ ¶ – —` */
+  @Prop() quickCharacters = "";
+
   /** Placeholders that can be inserted with `{{` or the placeholder control. Set it as a property. */
   @Prop() params: ParamDef[] = [];
 
@@ -340,6 +358,12 @@ export class RichText extends ReadyController implements EditorHost {
 
   /** Emits when a file can't be uploaded or inserted. Its figure is removed. */
   @Event() orbUploadError: EventEmitter<{ file: File; error: unknown }>;
+
+  /**
+   * Emits when a `refuseMedia` editor turns something away: what kinds (`image`, `video`, `file`, `embed` or `task`),
+   * where they came from (`paste`, `drop`, `keyboard`, `markdown` or `content`), and the refused files, if any.
+   */
+  @Event() orbMediaRefused: EventEmitter<{ kinds: RefusedKind[]; source: RefusedSource; files: File[] }>;
 
   /** Emits when a mention is chosen from the `@` menu */
   @Event() orbMention: EventEmitter<{ id: string; label: string }>;
@@ -447,6 +471,10 @@ export class RichText extends ReadyController implements EditorHost {
 
   private get isReadonly() {
     return this.readonly || this.mode === "view";
+  }
+
+  get paper() {
+    return this.layout === "paper" && this.variant !== "compact";
   }
 
   get fontSizeList(): string[] {
@@ -574,6 +602,18 @@ export class RichText extends ReadyController implements EditorHost {
     this.editorRef.focus({ preventScroll: true });
     const range = restore(saved, this.editorRef);
     if (range) selectRange(range, { redraw: true });
+  }
+
+  /** The toolbar's states come from what shows, which the layout changes */
+  @Watch("layout")
+  onLayoutChange() {
+    requestAnimationFrame(() => this.updateStates());
+  }
+
+  /** Content already in the editor is held to the rule too. The undo history starts over, so nothing brings it back. */
+  @Watch("refuseMedia")
+  onRefuseMediaChange(on: boolean) {
+    if (on && this.editorRef?.querySelector(MEDIA_SELECTOR)) this.replaceContent(this.output().html);
   }
 
   @Watch("params")
@@ -814,6 +854,7 @@ export class RichText extends ReadyController implements EditorHost {
   }
 
   pickImage(range: Range) {
+    if (this.refuseMedia) return;
     this.imageRange = range.cloneRange();
     this.fileInputRef.click();
   }
@@ -837,6 +878,11 @@ export class RichText extends ReadyController implements EditorHost {
   private runCommand(id: string, value?: string, range?: Range) {
     const command = COMMANDS.get(id);
     if (!command || !this.editable) return;
+    // The controls aren't shown, so only a shortcut gets here
+    if (this.refuseMedia && command.refused) {
+      this.refuse([command.refused], "keyboard");
+      return;
+    }
     if (command.noCode && closestCodeBlock(this.editorRef, this.takeRange())) return;
     if (command.noTable && closestCell(this.editorRef, this.takeRange())) return;
     this.apply((target) => command.run({ host: this, root: this.editorRef, range: target, value }), {
@@ -866,6 +912,7 @@ export class RichText extends ReadyController implements EditorHost {
           ? createTablePicker({ onPick: (value) => this.pickFromPicker(value) })
           : createSymbolPicker({
               mode: id === "emoji" ? "emoji" : "characters",
+              quick: id === "specialCharacter" ? this.quickCharacters.split(/\s+/) : [],
               onPick: (text) => this.pickFromPicker(text),
             });
     this.pickerSlot?.replaceChildren(picker);
@@ -935,7 +982,7 @@ export class RichText extends ReadyController implements EditorHost {
   /** The toolbar's groups, minus the controls that don't apply right now */
   private visibleGroups(): string[][] {
     return parseToolbar(this.toolbar)
-      .map((group) => group.filter((id) => !this.unavailable[id]))
+      .map((group) => group.filter((id) => !this.unavailable[id] && !(this.refuseMedia && COMMANDS.get(id)!.refused)))
       .filter((group) => group.length);
   }
 
@@ -987,7 +1034,8 @@ export class RichText extends ReadyController implements EditorHost {
     clearTimeout(this.typingTimer);
     this.typingTimer = undefined;
     this.pending.clear();
-    const fragment = sanitize(html);
+    const refused = new Set<RefusedKind>();
+    const fragment = this.cleaned(html, refused);
     normalize(fragment);
     this.editorRef.replaceChildren(fragment);
     this.refreshOutline();
@@ -995,6 +1043,33 @@ export class RichText extends ReadyController implements EditorHost {
     this.history?.reset();
     this.afterChange(false);
     this.lastChangeValue = this.value;
+    this.refuse(refused, "content");
+  }
+
+  /** Outside HTML, cleaned. A `refuseMedia` editor also takes the media out, and notes what there was in `refused`. */
+  private cleaned(html: string, refused: Set<RefusedKind>): DocumentFragment {
+    const fragment = sanitize(html);
+    if (this.refuseMedia) {
+      mediaIn(html).forEach((kind) => refused.add(kind));
+      stripMedia(fragment);
+    }
+    return fragment;
+  }
+
+  /** Cleaned, normalized and ready to insert: templated or imported HTML */
+  private prepared(html: string): DocumentFragment {
+    const refused = new Set<RefusedKind>();
+    const fragment = this.cleaned(html, refused);
+    normalize(fragment);
+    markPieces(fragment);
+    this.refuse(refused, "content");
+    return fragment;
+  }
+
+  /** Tells the page what a `refuseMedia` editor turned away, if anything */
+  private refuse(kinds: Iterable<RefusedKind>, source: RefusedSource, files: File[] = []) {
+    const unique = [...new Set(kinds)];
+    if (unique.length) this.orbMediaRefused.emit({ kinds: unique, source, files });
   }
 
   /** Runs after each change: a command, undo, redo, or new content. */
@@ -1152,7 +1227,7 @@ export class RichText extends ReadyController implements EditorHost {
     const template = this.templates.find((each) => each.id === id);
     if (!template || !this.editable) return;
     const html = template.html ?? (await template.load?.()) ?? "";
-    this.applyFragment(sanitizedFragment(html), how);
+    this.applyFragment(this.prepared(html), how);
   }
 
   /** Replaces the content, or inserts at the caret, as one undo step */
@@ -1180,7 +1255,7 @@ export class RichText extends ReadyController implements EditorHost {
   /** Prints the document. The page around the editor isn't printed. */
   @Method()
   async print() {
-    printDocument(this.output().html, this.docTitle);
+    printDocument(this.output().html, this.docTitle, { unruledTables: this.paper });
   }
 
   /** Replaces the document, or inserts at the caret, from another format. Undoable. */
@@ -1191,15 +1266,21 @@ export class RichText extends ReadyController implements EditorHost {
     if (format === "text") {
       fragment = document.createDocumentFragment();
       for (const line of data.split(/\r?\n/)) {
-        const paragraph = document.createElement("p");
-        if (line) paragraph.textContent = line;
-        else paragraph.append(document.createElement("br"));
-        fragment.append(paragraph);
+        // A form feed starts a new page, as the text export writes it
+        const pages = line.split("\f");
+        pages.forEach((part, i) => {
+          if (i) fragment.append(pageBreakElement());
+          if (!part && pages.length > 1) return;
+          const paragraph = document.createElement("p");
+          if (part) paragraph.textContent = part;
+          else paragraph.append(document.createElement("br"));
+          fragment.append(paragraph);
+        });
       }
       normalize(fragment);
       markPieces(fragment);
     } else {
-      fragment = sanitizedFragment(format === "markdown" ? await markdownToHtml(data) : data);
+      fragment = this.prepared(format === "markdown" ? await markdownToHtml(data) : data);
     }
     this.applyFragment(fragment, replace ? "replace" : "insert");
   }
@@ -1259,7 +1340,7 @@ export class RichText extends ReadyController implements EditorHost {
     this.htmlSource = false;
     // The editor is shown again on the next frame, so the caret can go into it
     await new Promise((resolve) => requestAnimationFrame(resolve));
-    this.applyFragment(sanitizedFragment(html), "replace");
+    this.applyFragment(this.prepared(html), "replace");
   }
 
   /** Saves the document in `format`. A listener can cancel `orbExport` to get the data and handle it itself. */
@@ -1294,6 +1375,13 @@ export class RichText extends ReadyController implements EditorHost {
     range.selectNodeContents(this.editorRef);
     this.editorRef.focus({ preventScroll: true });
     selectRange(range, { redraw: true });
+  }
+
+  /** A sheet of paper fills the height it may, up to a whole page */
+  private get defaultMinHeight() {
+    if (this.variant === "compact") return "1lh";
+    if (!this.paper) return "200px";
+    return this.maxHeight === "none" ? "11in" : `min(11in, ${this.maxHeight})`;
   }
 
   /** The word count shows unless `showWordCount` says otherwise, and the compact variant doesn't show it by default */
@@ -1355,9 +1443,10 @@ export class RichText extends ReadyController implements EditorHost {
         </orb-menu>
 
         <orb-menu for="bar-insert" label="Insert">
-          {item("media")}
+          {!this.refuseMedia && item("media")}
           {item("table")}
           {item("separator")}
+          {item("pageBreak")}
           {item("specialCharacter")}
           {item("emoji")}
           {item("param", undefined, this.params.length === 0)}
@@ -1373,13 +1462,16 @@ export class RichText extends ReadyController implements EditorHost {
           {item("italic")}
           {item("underline")}
           {item("strike")}
+          {item("subscript")}
+          {item("superscript")}
           {item("quote")}
           {item("code", "Code block")}
           {item("bulletList")}
           {item("orderedList")}
-          {item("taskList")}
+          {!this.refuseMedia && item("taskList")}
           {item("indent")}
           {item("outdent")}
+          {item("firstLineIndent")}
           {item("clearFormatting")}
         </orb-menu>
 
@@ -1517,7 +1609,7 @@ export class RichText extends ReadyController implements EditorHost {
    * into a table cell, since a figure is a block.
    */
   private insertFiles(files: File[], range: Range) {
-    if (!this.editable || closestCell(this.editorRef, range)) return;
+    if (!this.editable || this.refuseMedia || closestCell(this.editorRef, range)) return;
     let at = range;
     let inserted = false;
     for (const file of files.filter((f) => isAccepted(f, this.mediaAccept))) {
@@ -1693,7 +1785,10 @@ export class RichText extends ReadyController implements EditorHost {
     // The character that completes a rule, such as the closing * of **bold**, or a space after #
     if (event.inputType === "insertText" && event.data && range.collapsed) {
       const plan = planTyped(this.editorRef, range, event.data);
-      if (plan) {
+      if (plan?.task && this.refuseMedia) {
+        // The typed text stays as it is
+        this.refuse(["task"], "markdown");
+      } else if (plan) {
         event.preventDefault();
         this.applyTypedRule(event.data, plan);
         return;
@@ -1712,6 +1807,12 @@ export class RichText extends ReadyController implements EditorHost {
   private handleInput = (event: InputEvent) => {
     // The host fires its own input event, so typing and commands look the same to listeners.
     event.stopPropagation();
+    // Some keyboards insert pictures without a paste or drop
+    if (this.refuseMedia && this.editorRef.querySelector(MEDIA_SELECTOR)) {
+      const kinds = mediaIn(this.editorRef.innerHTML);
+      stripMedia(this.editorRef);
+      this.refuse(kinds, event.inputType === "insertFromDrop" ? "drop" : "paste");
+    }
     this.contentChanged(event.inputType, event.data);
   };
 
@@ -1750,6 +1851,11 @@ export class RichText extends ReadyController implements EditorHost {
     this.editorRef?.querySelectorAll("[data-selected]").forEach((el) => {
       if (!range || range.collapsed || !range.intersectsNode(el)) el.removeAttribute("data-selected");
     });
+  }
+
+  /** A message being composed has no pages, so the compact variant leaves the page break's keys alone */
+  private offersShortcut(id: string) {
+    return !(id === "pageBreak" && this.variant === "compact");
   }
 
   private handleKeyDown = (event: KeyboardEvent) => {
@@ -1801,7 +1907,7 @@ export class RichText extends ReadyController implements EditorHost {
       }
     }
     const command = [...COMMANDS.values()].find((c) => c.shortcuts?.some((s) => matches(event, s)));
-    if (command) {
+    if (command && this.offersShortcut(command.id)) {
       event.preventDefault();
       this.runCommand(command.id);
       return;
@@ -1874,32 +1980,75 @@ export class RichText extends ReadyController implements EditorHost {
     const range = this.takeRange();
     // Copied files, such as screenshots, become figures
     const files = Array.from(event.clipboardData?.files ?? []);
-    if (files.length) {
+    if (files.length && !this.refuseMedia) {
       this.insertFiles(files, range);
       return;
     }
+    // A media-refusing editor turns the files away, and goes on to the paste's text. Office apps add a picture of the
+    // copied text to the clipboard, so an image beside text with no media of its own isn't something to report.
+    const besideText = files.length > 0 && !!html && !mediaIn(html).length && !!sanitize(html).textContent?.trim();
+    const turnedAway = besideText ? files.filter((file) => fileKind(file) !== "image") : files;
+    const refused = new Set<RefusedKind>(turnedAway.map(fileKind));
     const inCode = !!closestCodeBlock(this.editorRef, range);
     // A bare video link on an empty line becomes the video
     const embed = !html && text && !inCode ? embedFromText(text, this.embedProviders) : null;
     if (embed && this.isEmptyLine(range)) {
-      this.insertVideo(range, embed);
-      return;
+      if (!this.refuseMedia) {
+        this.insertVideo(range, embed);
+        return;
+      }
+      refused.add("embed");
     }
     // Plain text that reads as Markdown is rendered, then cleaned like HTML
     if (!html && text && this.markdownPaste && !inCode && looksLikeMarkdown(text)) {
-      void markdownToHtml(text).then((rendered) => this.insertPasted(sanitize(rendered), range));
+      void markdownToHtml(text).then((rendered) => {
+        this.insertPasted(this.cleaned(rendered, refused), range);
+        this.refuse(refused, "paste", turnedAway);
+      });
       return;
     }
-    const fragment = html && !inCode ? sanitize(html) : text ? textToFragment(text) : null;
+    const fragment = html && !inCode ? this.cleaned(html, refused) : text ? textToFragment(text) : null;
     if (fragment) this.insertPasted(fragment, range);
+    this.refuse(refused, "paste", turnedAway);
   };
 
-  private insertPasted(fragment: DocumentFragment, range: Range) {
+  private insertPasted(fragment: DocumentFragment, range: Range, inputType = "insertFromPaste") {
     if (!fragment.childNodes.length) return;
     splitImagesOut(fragment);
     markPieces(fragment);
-    this.apply((target) => insertFragment(this.editorRef, target, fragment), { inputType: "insertFromPaste", range });
+    this.apply((target) => insertFragment(this.editorRef, target, fragment), { inputType, range });
   }
+
+  /**
+   * The browser's copy would carry the styles the page shows, so where those would change what's pasted, the editor's
+   * own HTML goes on the clipboard instead.
+   */
+  private handleCopy = (event: ClipboardEvent) => {
+    const range = getRange(this.editorRef);
+    const copy = range && event.clipboardData && copyOf(this.editorRef, range, this.paper);
+    if (!copy) return;
+    event.preventDefault();
+    event.clipboardData.setData("text/html", copy.html);
+    event.clipboardData.setData("text/plain", copy.text);
+  };
+
+  private handleCut = (event: ClipboardEvent) => {
+    if (!this.editable) return;
+    this.handleCopy(event);
+    // Otherwise the browser cuts, as it does everywhere else
+    if (!event.defaultPrevented) return;
+    this.apply(
+      (range) => {
+        const block = closestBlock(range.startContainer, this.editorRef);
+        if (block === this.editorRef || block !== closestBlock(range.endContainer, this.editorRef)) {
+          return deleteAcross(this.editorRef, range);
+        }
+        range.deleteContents();
+        return range;
+      },
+      { inputType: "deleteByCut" },
+    );
+  };
 
   /** Files dragged over the editor can be dropped on it */
   private handleDragOver = (event: DragEvent) => {
@@ -1909,9 +2058,22 @@ export class RichText extends ReadyController implements EditorHost {
   /** Dropped files go where the pointer is */
   private handleDrop = (event: DragEvent) => {
     const files = Array.from(event.dataTransfer?.files ?? []);
-    if (!this.editable || !files.length) return;
+    if (!this.editable) return;
+    const html = this.refuseMedia ? event.dataTransfer?.getData("text/html") : undefined;
+    const refused = new Set<RefusedKind>(this.refuseMedia ? [...files.map(fileKind), ...mediaIn(html ?? "")] : []);
+    // Anything else is the browser's to drop, such as text moved within the editor
+    if (!files.length && !refused.size) return;
     event.preventDefault();
-    this.insertFiles(files, this.caretAt(event.clientX, event.clientY));
+    const at = this.caretAt(event.clientX, event.clientY);
+    if (!this.refuseMedia) {
+      this.insertFiles(files, at);
+      return;
+    }
+    if (html) {
+      const fragment = this.cleaned(html, refused);
+      if (fragment.textContent?.trim()) this.insertPasted(fragment, at, "insertFromDrop");
+    }
+    this.refuse(refused, "drop", files);
   };
 
   /** The caret at a point on screen, within the editor. The selection is used when the point isn't in text. */
@@ -2303,6 +2465,7 @@ export class RichText extends ReadyController implements EditorHost {
 
           <div class="editor-content-wrapper" hidden={this.htmlSource}>
             <div
+
               tabindex={this.isDisabled ? -1 : 0}
               ref={(el) => (this.editorRef = el)}
               class={{ "editor-content": true, "chat-content": this.variant === "compact" }}
@@ -2317,6 +2480,8 @@ export class RichText extends ReadyController implements EditorHost {
               onDragOver={this.handleDragOver}
               onDrop={this.handleDrop}
               onPaste={this.handlePaste}
+              onCopy={this.handleCopy}
+              onCut={this.handleCut}
               onFocus={this.handleFocus}
               onBlur={this.handleBlur}
               role="textbox"
@@ -2328,7 +2493,7 @@ export class RichText extends ReadyController implements EditorHost {
               aria-placeholder={this.placeholder}
               data-placeholder={this.placeholder}
               style={{
-                minHeight: this.minHeight ?? (this.variant === "compact" ? "1lh" : "200px"),
+                minHeight: this.minHeight ?? this.defaultMinHeight,
                 maxHeight: this.maxHeight,
               }}
             ></div>
@@ -2474,7 +2639,7 @@ export class RichText extends ReadyController implements EditorHost {
             <h2>Keyboard shortcuts</h2>
             <dl>
               {[...COMMANDS.values()]
-                .filter((command) => command.shortcuts?.length)
+                .filter((command) => command.shortcuts?.length && !(this.refuseMedia && command.refused) && this.offersShortcut(command.id))
                 .map((command) => (
                   <div class="help-row">
                     <dt>{command.label}</dt>

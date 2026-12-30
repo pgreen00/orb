@@ -17,6 +17,7 @@ export type StyleProp =
   | "text-align"
   | "margin-inline-start"
   | "line-height"
+  | "text-indent"
   | "list-style-type"
   | "width"
   | InlineStyleProp;
@@ -98,7 +99,32 @@ function indentStep(value: string) {
   return level ? `${level * INDENT_EM}em` : null;
 }
 
+/** The two first-line indents a paragraph can carry. Without either, it shows the editor's default. */
+export const FIRST_LINE_INDENT = "3em";
+export const NO_FIRST_LINE_INDENT = "0em";
+
+/** Roughly how many pixels each CSS length unit is, to tell a real indent from none */
+const UNIT_PX: Record<string, number> = { px: 1, pt: 4 / 3, pc: 16, in: 96, cm: 37.8, mm: 3.78, q: 0.945, em: 16, rem: 16, ex: 8, ch: 8, "%": 6 };
+
+/**
+ * A paragraph is either indented by `3em` or not. The editor's own `0em` stays,
+ * another size near zero is nothing, a positive one is `3em`, and a hanging
+ * (negative) one is dropped.
+ */
+function firstLineIndent(value: string) {
+  const size = value.replace(/\s*!important$/i, "").toLowerCase();
+  if (size === NO_FIRST_LINE_INDENT) return size;
+  const match = /^([+-]?(?:\d*\.)?\d+)(px|pt|pc|in|cm|mm|q|em|rem|ex|ch|%)?$/.exec(size);
+  return match && +match[1] * (UNIT_PX[match[2]] ?? 1) >= 4 ? FIRST_LINE_INDENT : null;
+}
+
+/** The `data-break` of a rule that starts a new page */
+export const PAGE_BREAK_SELECTOR = 'hr[data-break="page"]';
+
+export const isPageBreak = (el: Element) => el.tagName === "HR" && el.getAttribute("data-break") === "page";
+
 export const STYLE_CHECKS: Record<StyleProp, (value: string) => string | null> = {
+  "text-indent": firstLineIndent,
   "text-align": (value) => (["left", "center", "right", "justify"].includes(value.toLowerCase()) ? value.toLowerCase() : null),
   "margin-inline-start": indentStep,
   "line-height": (value) => (/^\d(\.\d+)?$/.test(value) && +value >= 1 && +value <= 3 ? value : null),
@@ -114,7 +140,7 @@ const BLOCK_STYLES: StyleProp[] = ["text-align", "margin-inline-start", "line-he
 const INLINE_STYLES: StyleProp[] = ["color", "background-color", "font-family", "font-size"];
 
 export const NODES: NodeSpec[] = [
-  { name: "paragraph", tag: "P", kind: "text-block", aliases: ["DIV"], styles: BLOCK_STYLES },
+  { name: "paragraph", tag: "P", kind: "text-block", aliases: ["DIV"], styles: [...BLOCK_STYLES, "text-indent"] },
   // Headings keep their id, which the outline and table of contents link to
   ...[1, 2, 3, 4, 5, 6].map(
     (n): NodeSpec => ({
@@ -139,6 +165,8 @@ export const NODES: NodeSpec[] = [
   { name: "tableRow", tag: "TR", kind: "container" },
   { name: "tableHeaderCell", tag: "TH", kind: "text-block", styles: ["text-align"] },
   { name: "tableCell", tag: "TD", kind: "text-block", styles: ["text-align"] },
+  // A page break is its own rule, so it's matched before the plain separator. Any other data-break is dropped.
+  { name: "pageBreak", tag: "HR", kind: "atom-block", match: isPageBreak, attrs: { "data-break": (v) => (v === "page" ? v : null) } },
   { name: "separator", tag: "HR", kind: "atom-block" },
   // A figure holds one picture, video or embed, with an editable caption. It's a non-editable piece.
   { name: "figure", tag: "FIGURE", kind: "atom-block", styles: ["text-align"], attrs: { "data-embed": (v) => (v === "youtube" || v === "vimeo" ? v : null) } },

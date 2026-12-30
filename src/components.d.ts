@@ -28,6 +28,7 @@ import { ParamDef } from "./components/rich-text/editing/params";
 import { TemplateInfo } from "./components/rich-text/editing/templates";
 import { EditorChangeEvent } from "./components/rich-text/rich-text";
 import { ExportFormat, ImportFormat, JsonNode } from "./components/rich-text/convert/export";
+import { RefusedKind, RefusedSource } from "./components/rich-text/editing/media";
 import { ShaderErrorDetail } from "./components/shader-canvas/shader-canvas";
 import { TabCloseDetail } from "./components/tab-button/tab-button";
 import { ViewChangeDetail, ViewNavigateOptions } from "./components/view-manager/view-manager";
@@ -55,6 +56,7 @@ export { ParamDef } from "./components/rich-text/editing/params";
 export { TemplateInfo } from "./components/rich-text/editing/templates";
 export { EditorChangeEvent } from "./components/rich-text/rich-text";
 export { ExportFormat, ImportFormat, JsonNode } from "./components/rich-text/convert/export";
+export { RefusedKind, RefusedSource } from "./components/rich-text/editing/media";
 export { ShaderErrorDetail } from "./components/shader-canvas/shader-canvas";
 export { TabCloseDetail } from "./components/tab-button/tab-button";
 export { ViewChangeDetail, ViewNavigateOptions } from "./components/view-manager/view-manager";
@@ -2277,6 +2279,10 @@ export namespace Components {
          */
         "label"?: string;
         /**
+          * `paper` shows the writing area as a US Letter sheet, 8.5in wide with 1in margins, on a muted background. The `--editor-page-*` properties set its typography. It doesn't show where pages end, and the compact variant ignores it. Unset, or `fluid`, the writing area fills the editor.
+         */
+        "layout"?: "fluid" | "paper";
+        /**
           * Renders plain text that looks like Markdown when it's pasted, such as a heading, a list or **bold**. When off, such text pastes as it is.
           * @default true
          */
@@ -2333,6 +2339,11 @@ export namespace Components {
          */
         "print": () => Promise<void>;
         /**
+          * Characters the special characters picker shows first, separated by spaces, such as `§ ¶ – —`
+          * @default ""
+         */
+        "quickCharacters": string;
+        /**
           * Shows the content without allowing edits. Still focusable and submitted with the form.
           * @default false
          */
@@ -2342,6 +2353,11 @@ export namespace Components {
           * @default new Promise((res) => (this.#resolve = res))
          */
         "ready": Promise<unknown>;
+        /**
+          * Refuses pictures, video, files, embeds and task checkboxes: the toolbar doesn't offer them, and pasted, dropped or set content loses them but keeps its text. `orbMediaRefused` says what was turned away.
+          * @default false
+         */
+        "refuseMedia": boolean;
         /**
           * Requires content before the form can be submitted
           * @default false
@@ -4038,6 +4054,7 @@ declare global {
         "orbEditorFocus": FocusEvent;
         "orbEditorBlur": FocusEvent;
         "orbUploadError": { file: File; error: unknown };
+        "orbMediaRefused": { kinds: RefusedKind[]; source: RefusedSource; files: File[] };
         "orbMention": { id: string; label: string };
         "orbCommand": { id: string; label: string };
         "orbSubmit": EditorChangeEvent;
@@ -6791,6 +6808,10 @@ declare namespace LocalJSX {
          */
         "label"?: string;
         /**
+          * `paper` shows the writing area as a US Letter sheet, 8.5in wide with 1in margins, on a muted background. The `--editor-page-*` properties set its typography. It doesn't show where pages end, and the compact variant ignores it. Unset, or `fluid`, the writing area fills the editor.
+         */
+        "layout"?: "fluid" | "paper";
+        /**
           * Renders plain text that looks like Markdown when it's pasted, such as a heading, a list or **bold**. When off, such text pastes as it is.
           * @default true
          */
@@ -6852,6 +6873,10 @@ declare namespace LocalJSX {
          */
         "onOrbExport"?: (event: OrbRichTextCustomEvent<{ format: ExportFormat; data: string | JsonNode[] }>) => void;
         /**
+          * Emits when a `refuseMedia` editor turns something away: what kinds (`image`, `video`, `file`, `embed` or `task`), where they came from (`paste`, `drop`, `keyboard`, `markdown` or `content`), and the refused files, if any.
+         */
+        "onOrbMediaRefused"?: (event: OrbRichTextCustomEvent<{ kinds: RefusedKind[]; source: RefusedSource; files: File[] }>) => void;
+        /**
           * Emits when a mention is chosen from the `@` menu
          */
         "onOrbMention"?: (event: OrbRichTextCustomEvent<{ id: string; label: string }>) => void;
@@ -6879,6 +6904,11 @@ declare namespace LocalJSX {
          */
         "placeholder"?: string;
         /**
+          * Characters the special characters picker shows first, separated by spaces, such as `§ ¶ – —`
+          * @default ""
+         */
+        "quickCharacters"?: string;
+        /**
           * Shows the content without allowing edits. Still focusable and submitted with the form.
           * @default false
          */
@@ -6888,6 +6918,11 @@ declare namespace LocalJSX {
           * @default new Promise((res) => (this.#resolve = res))
          */
         "ready"?: Promise<unknown>;
+        /**
+          * Refuses pictures, video, files, embeds and task checkboxes: the toolbar doesn't offer them, and pasted, dropped or set content loses them but keeps its text. `orbMediaRefused` says what was turned away.
+          * @default false
+         */
+        "refuseMedia"?: boolean;
         /**
           * Requires content before the form can be submitted
           * @default false
@@ -7884,6 +7919,9 @@ declare namespace LocalJSX {
         "markdownPaste": boolean;
         "mediaAccept": string;
         "outline": boolean;
+        "layout": "fluid" | "paper";
+        "refuseMedia": boolean;
+        "quickCharacters": string;
         "fullscreen": boolean;
         "menubar": "always" | "fullscreen" | "never";
         "mode": "edit" | "view";

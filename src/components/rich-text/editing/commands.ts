@@ -38,18 +38,27 @@ import {
   UnderlineIcon,
   UndoIcon,
   UnorderedListIcon,
+  FirstLineIndentIcon,
+  PageBreakIcon,
+  SubscriptIcon,
+  SuperscriptIcon,
 } from "../icons";
 import {
+  alignment,
+  alignOverDefault,
   BlockType,
   blockType,
   changeIndent,
   closestCodeBlock,
+  hasFirstLineIndent,
   inQuote,
+  insertPageBreak,
   insertSeparator,
   setBlockStyle,
   setBlockType,
   setQuote,
   styleOf,
+  toggleFirstLineIndent,
   wrapLooseText,
 } from "./blocks";
 import { languageOf } from "./code";
@@ -57,8 +66,9 @@ import { addColumnAt, addRowAt, closestCell, deleteColumnOf, deleteRowOf, delete
 import { insertToc } from "./outline";
 import { paramNode } from "./params";
 import type { EditorHost } from "./host";
+import type { RefusedKind } from "./media";
 import type { InlineStyleProp } from "./schema";
-import { clearFormatting, insertFormattedText, insertNodeAt, inlineStyleValue, isMarkActive, MarkName, setInlineStyle, toggleMark } from "./inline";
+import { clearFormatting, insertFormattedText, insertNodeAt, inlineStyleValue, isMarkActive, MarkName, OPPOSITE_MARKS, setInlineStyle, toggleMark } from "./inline";
 import {
   indentItems,
   inTaskList,
@@ -114,6 +124,8 @@ export interface Command {
   noCode?: boolean;
   /** Doesn't apply inside a table cell, where blocks would break the table's rows and cells */
   noTable?: boolean;
+  /** What it would add that a media-refusing editor turns away, so it isn't offered there */
+  refused?: RefusedKind;
   /** The `inputType` of the `input` event the command fires. Defaults to insertReplacementText. */
   inputType?: string;
   /** Changes content and returns the range to select. Returns null when nothing changed, such as for a command that opens UI. */
@@ -205,6 +217,10 @@ function markCommand(id: string, label: string, icon: any, name: MarkName, input
       if (range.collapsed) {
         const current = host.pending.get(name) ?? isMarkActive(root, range, name);
         host.pending.set(name, !current, range);
+        const opposite = OPPOSITE_MARKS[name];
+        if (!current && opposite && (host.pending.get(opposite) ?? isMarkActive(root, range, opposite))) {
+          host.pending.set(opposite, false, range);
+        }
         host.update();
         return null;
       }
@@ -251,8 +267,15 @@ function alignCommand(id: string, label: string, icon: any, value: "left" | "cen
     control: "toggle",
     inputType,
     shortcuts: [{ key, shift: true }],
-    state: ({ root, range }) => styleOf(root, range, "text-align") === value || (value === "left" && !styleOf(root, range, "text-align")),
-    run: ({ root, range }) => setBlockStyle(root, wrapLooseText(root, range), "text-align", value === "left" ? null : value),
+    // In the paper layout the page sets the default alignment, so what shows decides what's pressed
+    state: ({ host, root, range }) =>
+      host.paper
+        ? alignment(root, range) === value
+        : styleOf(root, range, "text-align") === value || (value === "left" && !styleOf(root, range, "text-align")),
+    run: ({ host, root, range }) =>
+      host.paper
+        ? alignOverDefault(root, wrapLooseText(root, range), value)
+        : setBlockStyle(root, wrapLooseText(root, range), "text-align", value === "left" ? null : value),
   });
 }
 
@@ -364,7 +387,19 @@ markCommand("bold", "Bold", BoldIcon, "bold", "formatBold", { key: "b" });
 markCommand("italic", "Italic", ItalicIcon, "italic", "formatItalic", { key: "i" });
 markCommand("underline", "Underline", UnderlineIcon, "underline", "formatUnderline", { key: "u" });
 markCommand("strike", "Strikethrough", StrikethroughIcon, "strike", "formatStrikeThrough", { key: "x", shift: true });
+markCommand("subscript", "Subscript", SubscriptIcon, "subscript", "formatSubscript");
+markCommand("superscript", "Superscript", SuperscriptIcon, "superscript", "formatSuperscript");
 
+define({
+  id: "firstLineIndent",
+  label: "First-line indent",
+  icon: FirstLineIndentIcon,
+  control: "toggle",
+  noCode: true,
+  noTable: true,
+  state: ({ root, range }) => hasFirstLineIndent(root, range),
+  run: ({ root, range }) => toggleFirstLineIndent(root, wrapLooseText(root, range)),
+});
 
 define({
   id: "clearFormatting",
@@ -394,6 +429,7 @@ define({
   icon: ImageIcon,
   noCode: true,
   noTable: true,
+  refused: "image",
   run: ({ host, range }) => {
     host.pickImage(range);
     return null;
@@ -459,6 +495,7 @@ define({
   control: "toggle",
   noCode: true,
   noTable: true,
+  refused: "task",
   shortcuts: [{ key: "9", shift: true }],
   state: ({ root, range }) => inTaskList(root, range),
   run: ({ root, range }) => toggleTaskList(root, wrapLooseText(root, range)),
@@ -467,6 +504,7 @@ define({
 define({
   id: "toggleTask",
   label: "Check or uncheck task",
+  refused: "task",
   shortcuts: [{ key: "Enter", alt: true }],
   run: ({ root, range }) => toggleTaskAt(root, range),
 });
@@ -525,6 +563,18 @@ define({
   noCode: true,
   noTable: true,
   run: ({ root, range }) => insertSeparator(root, range),
+});
+
+define({
+  id: "pageBreak",
+  label: "Page break",
+  icon: PageBreakIcon,
+  inputType: "insertHorizontalRule",
+  noCode: true,
+  noTable: true,
+  // Ctrl or ⌘+Enter submits, so the usual page break shortcut takes Shift too
+  shortcuts: [{ key: "Enter", shift: true }],
+  run: ({ root, range }) => insertPageBreak(root, range),
 });
 
 define({

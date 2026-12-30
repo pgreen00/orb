@@ -13,14 +13,21 @@ const PRINT_STYLES = `
   pre { white-space: pre-wrap; background: #f2f2f2; padding: 0.5em; }
   table { border-collapse: collapse; inline-size: 100%; }
   th, td { border: 1px solid #999; padding: 0.25em 0.5em; vertical-align: top; }
+  hr[data-break="page"] { break-after: page; page-break-after: always; block-size: 0; margin: 0; border: 0; visibility: hidden; }
+`;
+
+/** For the paper layout, which shows a table without a header row as guides only */
+const UNRULED_TABLE_STYLES = `
+  table:not(:has(> thead)) td { border: 0; }
 `;
 
 /** Prints `html` (already sanitized editor output) as a document titled `title`. */
-export function printDocument(html: string, title: string) {
+export function printDocument(html: string, title: string, { unruledTables = false } = {}) {
   const frame = document.createElement("iframe");
   frame.title = "Print";
   frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
-  frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><style>${PRINT_STYLES}</style></head><body></body></html>`;
+  const styles = PRINT_STYLES + (unruledTables ? UNRULED_TABLE_STYLES : "");
+  frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><style>${styles}</style></head><body></body></html>`;
   frame.addEventListener(
     "load",
     async () => {

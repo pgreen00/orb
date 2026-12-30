@@ -20,6 +20,8 @@ export interface EditorHost {
   readonly el: HTMLElement;
   /** False while disabled or readonly */
   readonly editable: boolean;
+  /** Whether the paper layout shows, where the page sets the document's typography */
+  readonly paper: boolean;
   /** Formats for the next text typed at a collapsed caret */
   readonly pending: PendingFormats;
   /** The languages offered for code blocks */

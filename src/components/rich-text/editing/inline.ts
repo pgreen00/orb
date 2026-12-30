@@ -2,7 +2,10 @@ import { closestIn, hasContent, isElement, isolate, selectedTextNodes, spanOf, s
 import { CLEARABLE_TAGS, InlineStyleProp, markTag, tagsOf } from "./schema";
 
 /** The marks toggled from the toolbar and shortcuts */
-export type MarkName = "bold" | "italic" | "underline" | "strike";
+export type MarkName = "bold" | "italic" | "underline" | "strike" | "subscript" | "superscript";
+
+/** Text can't be both, so turning one on turns the other off */
+export const OPPOSITE_MARKS: Partial<Record<MarkName, MarkName>> = { subscript: "superscript", superscript: "subscript" };
 
 /** What pending formats are keyed by: a mark, or `style:` and a style property */
 export type FormatKey = MarkName | `style:${InlineStyleProp}`;
@@ -29,6 +32,8 @@ export function toggleMark(root: HTMLElement, range: Range, name: MarkName): Ran
   if (nodes.every((node) => closestIn(node, root, tags))) {
     removeTags(root, nodes, tags);
   } else {
+    const opposite = OPPOSITE_MARKS[name];
+    if (opposite) removeTags(root, nodes, tagsOf(opposite));
     wrapEach(
       nodes.filter((node) => !closestIn(node, root, tags)),
       () => document.createElement(markTag(name)),

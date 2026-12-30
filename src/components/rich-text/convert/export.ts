@@ -22,8 +22,10 @@ export interface JsonNode {
  * colors, fonts, sizes, backgrounds, sub- and superscript, alignment, indents
  * and the table of contents have no Markdown or JSON form. Their text is kept
  * and their formatting is dropped. Video is dropped too, since neither format
- * has a node for it.
+ * has a node for it. A page break is a `<!-- pagebreak -->` line in Markdown,
+ * which imports as one again, and a `pageBreak` node in JSON.
  */
+import { isPageBreak } from "../editing/schema";
 
 type Mark = "bold" | "italic" | "strike" | "code" | "link";
 type MarkInline = Extract<Inline, { t: "mark" }>;
@@ -48,6 +50,7 @@ type Block =
   | ListBlock
   | { t: "code"; language?: string; text: string }
   | { t: "rule" }
+  | { t: "pageBreak" }
   | { t: "image"; src: string; alt: string }
   | { t: "embed"; provider: string; id: string; href: string }
   | { t: "table"; rows: Row[] };
@@ -115,7 +118,7 @@ function blocksOf(el: Element): Block[] | undefined {
     case "TABLE":
       return [tableOf(el as HTMLTableElement)];
     case "HR":
-      return [{ t: "rule" }];
+      return [{ t: isPageBreak(el) ? "pageBreak" : "rule" }];
     case "FIGURE":
       return figureOf(el);
     case "NAV":
@@ -351,6 +354,8 @@ function mdBlock(block: Block): string {
     }
     case "rule":
       return "---";
+    case "pageBreak":
+      return "<!-- pagebreak -->";
     case "image":
       return `![${escapeText(block.alt, false, false)}](${dest(block.src)})`;
     case "embed":
@@ -435,6 +440,8 @@ function jsonBlock(block: Block): JsonNode {
       return jsonNode("codeBlock", { language: block.language }, block.text ? [{ type: "text", text: block.text }] : []);
     case "rule":
       return { type: "horizontalRule" };
+    case "pageBreak":
+      return { type: "pageBreak" };
     case "image":
       return jsonNode("image", { src: block.src, alt: block.alt });
     case "embed":

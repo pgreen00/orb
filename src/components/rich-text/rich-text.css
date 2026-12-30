@@ -22,6 +22,42 @@
  * @prop --editor-code-property: Color of properties, tags and variables in code
  * @prop --editor-code-operator: Color of operators and punctuation in code
  * @prop --editor-outline-width: Width of the outline panel beside the editor
+ * @prop --editor-desk-color: Paper layout: the background around the sheet
+ * @prop --editor-page-bg: Paper layout: the sheet's color
+ * @prop --editor-page-guide-color: Paper layout: the dotted cell edges of a table with no header row
+ * @prop --editor-page-font-family: Paper layout: the document's font
+ * @prop --editor-page-font-size: Paper layout: the document's font size. Defaults to 12pt.
+ * @prop --editor-page-line-height: Paper layout: line height. Defaults to --editor-line-height.
+ * @prop --editor-page-text-indent: Paper layout: first-line indent of ordinary paragraphs, not those in a list, table or quote, nor centered, right-aligned or indented ones. Defaults to none. Use 3em to match the firstLineIndent control.
+ * @prop --editor-page-text-align: Paper layout: alignment of paragraphs that don't set their own
+ * @prop --editor-page-quote-line-height: Paper layout: line height in block quotes
+ * @prop --editor-page-quote-margin: Paper layout: space above and below a block quote. Defaults to 1em.
+ * @prop --editor-page-quote-indent-start: Paper layout: how far a block quote is inset at the start of the line. Defaults to 0.5in.
+ * @prop --editor-page-quote-indent-end: Paper layout: how far a block quote is inset at the end of the line. Defaults to 0.5in.
+ * @prop --editor-page-h1-size: Paper layout: font size of Heading 1
+ * @prop --editor-page-h1-weight: Paper layout: font weight of Heading 1
+ * @prop --editor-page-h1-align: Paper layout: alignment of Heading 1
+ * @prop --editor-page-h1-decoration: Paper layout: `underline` underlines Heading 1
+ * @prop --editor-page-h2-size: Paper layout: font size of Heading 2
+ * @prop --editor-page-h2-weight: Paper layout: font weight of Heading 2
+ * @prop --editor-page-h2-align: Paper layout: alignment of Heading 2
+ * @prop --editor-page-h2-decoration: Paper layout: `underline` underlines Heading 2
+ * @prop --editor-page-h3-size: Paper layout: font size of Heading 3
+ * @prop --editor-page-h3-weight: Paper layout: font weight of Heading 3
+ * @prop --editor-page-h3-align: Paper layout: alignment of Heading 3
+ * @prop --editor-page-h3-decoration: Paper layout: `underline` underlines Heading 3
+ * @prop --editor-page-h4-size: Paper layout: font size of Heading 4
+ * @prop --editor-page-h4-weight: Paper layout: font weight of Heading 4
+ * @prop --editor-page-h4-align: Paper layout: alignment of Heading 4
+ * @prop --editor-page-h4-decoration: Paper layout: `underline` underlines Heading 4
+ * @prop --editor-page-h5-size: Paper layout: font size of Heading 5
+ * @prop --editor-page-h5-weight: Paper layout: font weight of Heading 5
+ * @prop --editor-page-h5-align: Paper layout: alignment of Heading 5
+ * @prop --editor-page-h5-decoration: Paper layout: `underline` underlines Heading 5
+ * @prop --editor-page-h6-size: Paper layout: font size of Heading 6
+ * @prop --editor-page-h6-weight: Paper layout: font weight of Heading 6
+ * @prop --editor-page-h6-align: Paper layout: alignment of Heading 6
+ * @prop --editor-page-h6-decoration: Paper layout: `underline` underlines Heading 6
  */
 
 :host {
@@ -335,6 +371,31 @@ orb-tooltip kbd::after {
   border-top: 2px solid var(--orb-divider-color);
 }
 
+/* A page break is a labelled dashed line. The dashes are drawn on each side of the label, on any background. */
+.editor-content hr[data-break="page"] {
+  --dashes: repeating-linear-gradient(to right, var(--editor-muted-color) 0 0.375rem, transparent 0.375rem 0.625rem);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  block-size: 1.5rem;
+  margin: 1em 0;
+  border: 0;
+  overflow: visible;
+  background:
+    var(--dashes) left center / calc(50% - 3.5rem) 1px no-repeat,
+    var(--dashes) right center / calc(50% - 3.5rem) 1px no-repeat;
+}
+
+.editor-content hr[data-break="page"]::after {
+  content: "Page break";
+  content: "Page break" / "";
+  color: var(--editor-muted-color);
+  font: var(--orb-font-xs) / 1 system-ui, sans-serif;
+  letter-spacing: normal;
+  text-indent: 0;
+  white-space: nowrap;
+}
+
 .editor-content input[type="checkbox"] {
   margin: 0 0.5em 0 0;
   accent-color: var(--editor-focus-color);
@@ -563,6 +624,12 @@ orb-tooltip kbd::after {
   gap: var(--orb-spacing-3xs);
 }
 
+/* The quick picks are set apart from the full list below them */
+.picker-quick {
+  padding-block-end: var(--orb-spacing-xs);
+  border-block-end: 1px solid var(--orb-divider-color);
+}
+
 .picker-cell {
   display: block;
   width: 100%;
@@ -666,6 +733,126 @@ orb-tooltip kbd::after {
 
   .outline {
     display: none;
+  }
+}
+
+/*
+ * The paper layout: a US Letter sheet with 1in margins on a desk. The sheet is the writing area, so it scrolls as
+ * it does in the fluid layout. The page's properties have fallbacks here rather than values on :host, so they can be
+ * set on any ancestor. One that's left unset falls back to what's inherited.
+ */
+:host([layout="paper"]:not([variant="compact"])) .editor-content-wrapper {
+  padding: min(var(--orb-spacing-lg), 3%);
+  background: var(--editor-desk-color, light-dark(var(--orb-neutral-200), var(--orb-neutral-975)));
+}
+
+/* Percentages are of the desk's width, so the margins shrink with a sheet narrower than 8.5in */
+:host([layout="paper"]:not([variant="compact"])) .editor-content {
+  box-sizing: border-box;
+  inline-size: 8.5in;
+  max-inline-size: 100%;
+  margin-inline: auto;
+  padding: min(1in, 11.765%);
+  background: var(--editor-page-bg, light-dark(var(--orb-neutral-25), var(--orb-neutral-875)));
+  box-shadow: var(--orb-shadow-md);
+  font-family: var(--editor-page-font-family);
+  font-size: var(--editor-page-font-size, 12pt);
+  line-height: var(--editor-page-line-height, var(--editor-line-height));
+}
+
+/* In full screen the sheet fills the window, however small that is */
+:host([layout="paper"]:not([variant="compact"])) .shell:popover-open .editor-content {
+  min-block-size: 0 !important;
+}
+
+:host([layout="paper"]:not([variant="compact"])) .editor-content p {
+  text-align: var(--editor-page-text-align);
+}
+
+/* Only paragraphs that are directly on the page are ordinary ones. A paragraph's own text-indent wins. */
+:host([layout="paper"]:not([variant="compact"]))
+  .editor-content
+  > p:not([style*="text-align: center"], [style*="text-align: right"], [style*="margin-inline-start"]) {
+  text-indent: var(--editor-page-text-indent, 0);
+}
+
+:host([layout="paper"]:not([variant="compact"])) .editor-content blockquote {
+  margin-block: var(--editor-page-quote-margin, 1em);
+  margin-inline: var(--editor-page-quote-indent-start, 0.5in) var(--editor-page-quote-indent-end, 0.5in);
+  padding: 0;
+  border: 0;
+  color: inherit;
+  line-height: var(--editor-page-quote-line-height);
+}
+
+:host([layout="paper"]:not([variant="compact"])) .editor-content h1 {
+  font-size: var(--editor-page-h1-size, 2em);
+  font-weight: var(--editor-page-h1-weight, var(--orb-font-bold));
+  text-align: var(--editor-page-h1-align);
+  text-decoration-line: var(--editor-page-h1-decoration, none);
+}
+
+:host([layout="paper"]:not([variant="compact"])) .editor-content h2 {
+  font-size: var(--editor-page-h2-size, 1.5em);
+  font-weight: var(--editor-page-h2-weight, var(--orb-font-bold));
+  text-align: var(--editor-page-h2-align);
+  text-decoration-line: var(--editor-page-h2-decoration, none);
+}
+
+:host([layout="paper"]:not([variant="compact"])) .editor-content h3 {
+  font-size: var(--editor-page-h3-size, 1.17em);
+  font-weight: var(--editor-page-h3-weight, var(--orb-font-bold));
+  text-align: var(--editor-page-h3-align);
+  text-decoration-line: var(--editor-page-h3-decoration, none);
+}
+
+:host([layout="paper"]:not([variant="compact"])) .editor-content h4 {
+  font-size: var(--editor-page-h4-size, 1em);
+  font-weight: var(--editor-page-h4-weight, var(--orb-font-bold));
+  text-align: var(--editor-page-h4-align);
+  text-decoration-line: var(--editor-page-h4-decoration, none);
+}
+
+:host([layout="paper"]:not([variant="compact"])) .editor-content h5 {
+  font-size: var(--editor-page-h5-size, 0.83em);
+  font-weight: var(--editor-page-h5-weight, var(--orb-font-bold));
+  text-align: var(--editor-page-h5-align);
+  text-decoration-line: var(--editor-page-h5-decoration, none);
+}
+
+:host([layout="paper"]:not([variant="compact"])) .editor-content h6 {
+  font-size: var(--editor-page-h6-size, 0.67em);
+  font-weight: var(--editor-page-h6-weight, var(--orb-font-bold));
+  text-align: var(--editor-page-h6-align);
+  text-decoration-line: var(--editor-page-h6-decoration, none);
+}
+
+/* A table with no header row prints without lines, so its cells show as faint guides */
+:host([layout="paper"]:not([variant="compact"])) .editor-content table:not(:has(> thead)) td {
+  border: 1px dotted var(--editor-page-guide-color, light-dark(var(--orb-neutral-400), var(--orb-neutral-600)));
+}
+
+@media (forced-colors: active) {
+  :host([layout="paper"]) .editor-content {
+    outline: 1px solid CanvasText;
+  }
+
+  /* Background images aren't drawn, so the break is an ordinary dashed border */
+  .editor-content hr[data-break="page"] {
+    border-block-start: 1px dashed CanvasText;
+  }
+}
+
+@media print {
+  :host([layout="paper"]) .editor-content-wrapper {
+    padding: 0;
+    background: none;
+  }
+
+  :host([layout="paper"]) .editor-content-wrapper .editor-content {
+    inline-size: auto;
+    padding: 0;
+    box-shadow: none;
   }
 }
 

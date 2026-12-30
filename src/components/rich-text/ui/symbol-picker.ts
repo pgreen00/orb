@@ -107,9 +107,12 @@ function fillGrid(grid: HTMLElement, items: Item[], onPick: (glyph: string) => v
 export function createSymbolPicker({
   mode,
   onPick,
+  quick = [],
 }: {
   mode: "characters" | "emoji";
   onPick: (text: string) => void;
+  /** Characters offered first, before the recent ones and the full list */
+  quick?: string[];
 }): HTMLElement {
   const emojiMode = mode === "emoji";
   const recentKey = emojiMode ? "orb-rich-text:recent-emoji" : "orb-rich-text:recent-characters";
@@ -152,6 +155,15 @@ export function createSymbolPicker({
     return { key: entry.key, button };
   });
 
+  const quickItems: Item[] = [...new Set(quick.filter(Boolean))].map(
+    (glyph) => byGlyph.get(glyph) ?? { glyph, name: glyph, group: "", search: "" },
+  );
+  const quickLabel = document.createElement("div");
+  quickLabel.className = "picker-section-label";
+  quickLabel.textContent = "Quick picks";
+  const quickGrid = createGrid("Quick picks");
+  quickGrid.classList.add("picker-quick");
+
   const recentLabel = document.createElement("div");
   recentLabel.className = "picker-section-label";
   recentLabel.textContent = "Recently used";
@@ -172,9 +184,15 @@ export function createSymbolPicker({
     for (const { key, button } of tabButtons) button.setAttribute("aria-pressed", String(key === tab));
 
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const recent = readRecent(recentKey).map(
-      (glyph) => byGlyph.get(glyph) ?? { glyph, name: glyph, group: "", search: "" },
-    );
+    const showQuick = quickItems.length > 0 && words.length === 0;
+    quickLabel.hidden = !showQuick;
+    quickGrid.hidden = !showQuick;
+    fillGrid(quickGrid, showQuick ? quickItems : [], pick);
+
+    // A quick pick is already on show, so it isn't repeated as a recent one
+    const recent = readRecent(recentKey)
+      .filter((glyph) => !quickItems.some((item) => item.glyph === glyph))
+      .map((glyph) => byGlyph.get(glyph) ?? { glyph, name: glyph, group: "", search: "" });
     const showRecent = recent.length > 0 && words.length === 0;
     recentLabel.hidden = !showRecent;
     recentGrid.hidden = !showRecent;
@@ -208,7 +226,7 @@ export function createSymbolPicker({
       });
   }
 
-  root.append(field, tabList, recentLabel, recentGrid, grid, status);
+  root.append(field, tabList, quickLabel, quickGrid, recentLabel, recentGrid, grid, status);
   update();
   return root;
 }

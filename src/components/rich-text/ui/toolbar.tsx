@@ -7,6 +7,7 @@ const KEY_NAMES: Record<string, string> = {
   BracketRight: "]",
   Backslash: "\\",
   Slash: "/",
+  Enter: "Enter",
 };
 
 const keyName = (key: string) => KEY_NAMES[key] ?? key.toUpperCase();

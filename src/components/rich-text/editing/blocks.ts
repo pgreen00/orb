@@ -1,7 +1,7 @@
-import { closestIn, hasContent, isBlock, isElement, rename, selectedTextNodes, unwrapAround } from "./dom";
+import { closestIn, hasContent, isBlock, isElement, liftPageBreaks, pageBreakElement, rename, selectedTextNodes, unwrapAround } from "./dom";
 import { wrapLooseRuns } from "./normalize";
 import { closestBlock, keep, restore } from "./selection";
-import { INDENT_EM, isFormat, MAX_INDENT, StyleProp, TEXT_BLOCK_SELECTOR, TEXT_BLOCK_TAGS } from "./schema";
+import { FIRST_LINE_INDENT, INDENT_EM, isFormat, MAX_INDENT, NO_FIRST_LINE_INDENT, PAGE_BREAK_SELECTOR, StyleProp, TEXT_BLOCK_SELECTOR, TEXT_BLOCK_TAGS } from "./schema";
 
 export type BlockType = "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "pre";
 export type Alignment = "left" | "center" | "right" | "justify";
@@ -133,6 +133,11 @@ export function setBlockType(root: HTMLElement, range: Range, type: BlockType): 
     } else if (type === "p" && block.parentElement?.tagName === "LI") {
       block.replaceWith(...Array.from(block.childNodes));
     } else if (block.tagName.toLowerCase() !== type) {
+      // Only paragraphs have a first-line indent
+      if (type !== "p" && block.style.textIndent) {
+        block.style.removeProperty("text-indent");
+        if (!block.getAttribute("style")) block.removeAttribute("style");
+      }
       rename(block, type, replaced);
     }
   }
@@ -167,6 +172,44 @@ export function changeIndent(root: HTMLElement, range: Range, delta: 1 | -1): Ra
     if (!block.getAttribute("style")) block.removeAttribute("style");
   }
   return restore(saved, root) ?? range;
+}
+
+const paragraphsIn = (root: HTMLElement, range: Range) => blocksIn(root, range).filter((block) => block.tagName === "P");
+
+/** Whether a paragraph shows a first-line indent, from its own style or the editor's */
+const showsIndent = (paragraph: HTMLElement) => parseFloat(getComputedStyle(paragraph).textIndent) > 0;
+
+/** Whether every selected paragraph shows a first-line indent */
+export function hasFirstLineIndent(root: HTMLElement, range: Range): boolean {
+  const paragraphs = paragraphsIn(root, range);
+  return paragraphs.length > 0 && paragraphs.every(showsIndent);
+}
+
+/**
+ * Indents the first line of the selected paragraphs, or removes it when they all
+ * show one. A paragraph whose default already matches carries no style of its own.
+ */
+export function toggleFirstLineIndent(root: HTMLElement, range: Range): Range {
+  const on = !hasFirstLineIndent(root, range);
+  for (const paragraph of paragraphsIn(root, range)) {
+    paragraph.style.removeProperty("text-indent");
+    if (showsIndent(paragraph) !== on) paragraph.style.textIndent = on ? FIRST_LINE_INDENT : NO_FIRST_LINE_INDENT;
+    if (!paragraph.getAttribute("style")) paragraph.removeAttribute("style");
+  }
+  return range;
+}
+
+/**
+ * Sets the alignment of the selected blocks where the page can change the
+ * default, such as justified paragraphs, so "left" may need saying.
+ */
+export function alignOverDefault(root: HTMLElement, range: Range, value: Alignment): Range {
+  for (const block of blocksIn(root, range)) {
+    block.style.removeProperty("text-align");
+    if (value !== "left" || alignmentOf(block) !== value) block.style.textAlign = value;
+    if (!block.getAttribute("style")) block.removeAttribute("style");
+  }
+  return range;
 }
 
 /** A zero-width space that holds a caret where nothing else can. It's never saved. */
@@ -207,7 +250,8 @@ export function splitBlock(root: HTMLElement, range: Range): Range {
   const moved = visible ? tail.extractContents() : null;
   const heading = /^H[1-6]$/.test(block.tagName) && visible;
   const after = document.createElement(block.tagName === "LI" ? "LI" : heading ? block.tagName : "P");
-  for (const prop of ["text-align", "margin-inline-start", "line-height"] as const) {
+  for (const prop of ["text-align", "margin-inline-start", "line-height", "text-indent"] as const) {
+    if (prop === "text-indent" && after.tagName !== "P") continue;
     const value = block.style.getPropertyValue(prop);
     if (value) after.style.setProperty(prop, value);
   }
@@ -372,6 +416,52 @@ export function insertSeparator(root: HTMLElement, range: Range): Range {
   return caret;
 }
 
+/**
+ * Starts a new page at the caret, splitting a paragraph or heading there. At the
+ * start of a block the break goes in front of it, and the caret stays. A list or
+ * quote can't hold one, so from inside it the break goes before or after.
+ */
+export function insertPageBreak(root: HTMLElement, range: Range): Range {
+  if (!range.collapsed) range = deleteAcross(root, range);
+  const at = wrapLooseText(root, range);
+  const block = closestBlock(at.startContainer, root);
+  const rule = pageBreakElement();
+  const startOf = (node: Node) => {
+    const caret = document.createRange();
+    caret.setStart(node, 0);
+    caret.collapse(true);
+    return caret;
+  };
+  const next = document.createElement("p");
+  next.append(document.createElement("br"));
+  if (block === root) {
+    root.append(rule, next);
+    return startOf(next);
+  }
+  const top = topOf(root, block);
+  const before = document.createRange();
+  before.setStart(top, 0);
+  before.setEnd(at.startContainer, at.startOffset);
+  if (!hasVisible(before.cloneContents())) {
+    top.before(rule);
+    return at;
+  }
+  if (top === block) {
+    const tail = document.createRange();
+    tail.setStart(at.startContainer, at.startOffset);
+    tail.setEnd(block, block.childNodes.length);
+    if (hasVisible(tail.cloneContents())) {
+      const rest = block.cloneNode(false) as HTMLElement;
+      rest.removeAttribute("id");
+      rest.append(tail.extractContents());
+      block.after(rule, rest);
+      return startOf(rest);
+    }
+  }
+  top.after(rule, next);
+  return startOf(next);
+}
+
 // Alignment
 
 function alignmentOf(el: Element): Alignment {
@@ -446,5 +536,7 @@ export function insertFragment(root: HTMLElement, range: Range, fragment: Docume
   } else {
     range.insertNode(fragment);
   }
+  // Pasting into a list or quote mustn't leave a page break inside it
+  if (root.querySelector(PAGE_BREAK_SELECTOR)) liftPageBreaks(root);
   return endOf(last);
 }

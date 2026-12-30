@@ -1,6 +1,7 @@
 import type { EmbedProvider } from "../convert/embed";
 import { wrapLooseText } from "./blocks";
 import { hasContent, isElement, unwrapAround } from "./dom";
+import { isFormat } from "./schema";
 import { closestBlock } from "./selection";
 
 /** Blocks a figure can split. Other blocks, such as list items and table cells, get the figure after them. */
@@ -193,6 +194,68 @@ export function isAccepted(file: File, accept: string): boolean {
     if (token.endsWith("/*")) return type.startsWith(token.slice(0, -1));
     return type === token;
   });
+}
+
+/** What a media-refusing editor turns away */
+export type RefusedKind = "image" | "video" | "file" | "embed" | "task";
+
+/** Where refused content came from: `content` is content set from code, a template, a file or the HTML source */
+export type RefusedSource = "paste" | "drop" | "keyboard" | "markdown" | "content";
+
+/** Anything a media-refusing editor can't hold */
+export const MEDIA_SELECTOR = 'figure, img, picture, video, audio, iframe, object, embed, input[type="checkbox"]';
+
+const KINDS: [string, RefusedKind][] = [
+  ["img, picture", "image"],
+  ["video", "video"],
+  ["audio", "file"],
+  ["iframe, object, embed", "embed"],
+  // Only a list item's checkbox is a task. The editor drops any other on its own.
+  ['li input[type="checkbox"]', "task"],
+];
+
+const kindsWithin = (root: ParentNode) => KINDS.filter(([selector]) => root.querySelector(selector)).map(([, kind]) => kind);
+
+/** What's in outside HTML that a media-refusing editor turns away, read before cleaning drops any of it */
+export function mediaIn(html: string): RefusedKind[] {
+  return kindsWithin(new DOMParser().parseFromString(html, "text/html"));
+}
+
+/** Removes an element, and any paragraph or format it leaves empty */
+function removeWithHolders(el: Element) {
+  let parent = el.parentElement;
+  el.remove();
+  while (parent && (parent.tagName === "P" || isFormat(parent)) && !parent.textContent && !parent.querySelector("br")) {
+    const next: HTMLElement | null = parent.parentElement;
+    parent.remove();
+    parent = next;
+  }
+}
+
+/**
+ * Removes pictures, video, embeds and task checkboxes, and returns what was
+ * there. The text stays, including a figure's caption, as a paragraph.
+ */
+export function stripMedia(root: ParentNode): RefusedKind[] {
+  const kinds = kindsWithin(root);
+  for (const figure of Array.from(root.querySelectorAll("figure"))) {
+    const caption = figure.querySelector("figcaption");
+    if (!caption?.textContent?.trim()) {
+      removeWithHolders(figure);
+      continue;
+    }
+    const paragraph = figure.ownerDocument.createElement("p");
+    paragraph.append(...Array.from(caption.childNodes));
+    figure.replaceWith(paragraph);
+  }
+  for (const box of Array.from(root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))) {
+    const item = box.closest("li");
+    box.remove();
+    item?.style.removeProperty("list-style-type");
+    if (item && !item.getAttribute("style")) item.removeAttribute("style");
+  }
+  Array.from(root.querySelectorAll(MEDIA_SELECTOR)).forEach(removeWithHolders);
+  return kinds;
 }
 
 /** The file's URL: from `upload` when there is one, otherwise a data URL */

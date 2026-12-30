@@ -173,6 +173,38 @@ export const TableDeleteIcon = (props: any) =>
 
 export const SeparatorIcon = (props: any) => Icon(props, [<path d="M5 12h14" />]);
 
+export const PageBreakIcon = (props: any) =>
+  Icon(props, [
+    <path d="M5 9V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v5" />,
+    <path d="M19 15v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-5" />,
+    <path d="M2 12h2" />,
+    <path d="M9 12h2" />,
+    <path d="M13 12h2" />,
+    <path d="M20 12h2" />,
+  ]);
+
+export const FirstLineIndentIcon = (props: any) =>
+  Icon(props, [
+    <polyline points="3 3 6 6 3 9" />,
+    <line x1="11" x2="21" y1="6" y2="6" />,
+    <line x1="3" x2="21" y1="12" y2="12" />,
+    <line x1="3" x2="21" y1="18" y2="18" />,
+  ]);
+
+export const SubscriptIcon = (props: any) =>
+  Icon(props, [
+    <path d="m4 5 8 8" />,
+    <path d="m12 5-8 8" />,
+    <path d="M20 19h-4c0-1.5.44-2 1.5-2.5S20 15.33 20 14c0-.47-.17-.93-.48-1.29a2.11 2.11 0 0 0-2.62-.44c-.42.24-.74.62-.9 1.07" />,
+  ]);
+
+export const SuperscriptIcon = (props: any) =>
+  Icon(props, [
+    <path d="m4 19 8-8" />,
+    <path d="m12 19-8-8" />,
+    <path d="M20 12h-4c0-1.5.44-2 1.5-2.5S20 8.33 20 7c0-.47-.17-.93-.48-1.29a2.11 2.11 0 0 0-2.62-.44c-.42.24-.74.62-.9 1.07" />,
+  ]);
+
 export const IndentIcon = (props: any) =>
   Icon(props, [
     <polyline points="3 8 7 12 3 16" />,

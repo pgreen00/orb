@@ -42,7 +42,7 @@ The text style select sets the selected blocks to a paragraph or a heading, Head
 
 :::
 
-A horizontal line (the separator control) splits the block at the caret, and puts the line between the halves.
+A horizontal line (the separator control) splits the block at the caret, and puts the line between the halves. It's only a line. To start a new page, use a page break.
 
 Indent and outdent step a paragraph or heading in by 2em at a time, up to eight steps. In a list they nest the items instead. The line height control sets the spacing of the selected blocks.
 
@@ -76,6 +76,110 @@ document.querySelector("#code-demo").codeLanguages = ["javascript", "typescript"
 Code is colored with the CSS Custom Highlight API, after a short pause in typing. The colors are the `--editor-code-*` properties. Browsers without that API show plain code.
 
 Formatting commands don't apply inside a code block. The code button turns the block back into a paragraph.
+
+### Page breaks
+
+The `pageBreak` control, **Insert > Page break** in the menubar, and Ctrl+Shift+Enter start a new page at the caret. The editor shows it as a dashed line labelled **Page break**. `print()` starts a new page there, and it's saved as exactly:
+
+```html
+<hr data-break="page">
+```
+
+Ctrl or ⌘+Enter isn't the shortcut, because it submits when `enter-action` is `submit`. The compact variant, which has no pages, ignores the shortcut.
+
+In the middle of a paragraph or heading, the break splits it, and both halves keep their type. At the start of a block, the break goes in front of it. A page break can't be inside a list, quote or table: from inside a list or quote it goes before it (from its very start) or after it, and the control does nothing in a table or code block. One found inside a list or quote in outside HTML splits it, and one in a table moves after the table. Any other `data-break` value is dropped, which leaves a horizontal line.
+
+It's one piece. Backspace at the start of the block after it selects it, and a second Backspace removes it. Delete at the end of the block before does the same, and so does clicking it, then Delete.
+
+::: live-code-demo
+
+```html
+<orb-rich-text id="break-demo" label="Pages" toolbar="pageBreak separator undo redo" value='<p>The end of the first page.</p><hr data-break="page"><p>The start of the second.</p>'></orb-rich-text>
+<p><orb-button id="break-print" fill="outline">Print both pages</orb-button></p>
+```
+
+```javascript
+await customElements.whenDefined("orb-rich-text");
+document.querySelector("#break-print").addEventListener("click", () => document.querySelector("#break-demo").print());
+```
+
+:::
+
+**Manual test:**
+- Put the caret in the middle of a line and press Ctrl+Shift+Enter or ⌘+Shift+Enter. The line splits around a labelled dashed line. Press Ctrl+Z once to remove it.
+- Click **Print both pages**. The preview has two pages, and no dashed line.
+- With a screen reader, move over the break. It's announced as a separator named "Page break".
+
+### First-line indent
+
+The `firstLineIndent` control, **Format > First-line indent** in the menubar, indents the first line of the selected paragraphs, or removes the indent when they all show one. A paragraph is saved with `text-indent: 3em` or `text-indent: 0em`, and only when that differs from what it would show by default. In the fluid layout the default is none. In the paper layout it's `--editor-page-text-indent`. Headings, list items and table cells don't take it.
+
+Pasted `text-indent` values become nothing when they're near zero, and `3em` when they're positive. A hanging (negative) indent is dropped.
+
+::: live-code-demo
+
+```html
+<orb-rich-text label="Indent" toolbar="firstLineIndent undo redo" value='<p style="text-indent: 3em">The first line of this paragraph is indented. The lines that wrap below it start at the margin, as in a letter or a brief.</p><p>This one is not. Put the caret here and press the button.</p>'></orb-rich-text>
+```
+
+:::
+
+### Paper layout
+
+`layout="paper"` shows the writing area as a sheet of US Letter paper, 8.5in wide with 1in margins, on a muted background. On a narrow screen the sheet and its margins shrink together, and the text stays its size. It doesn't show where pages end. The compact variant ignores it, and without the attribute nothing changes.
+
+The sheet is the writing area, so `min-height` and `max-height` still size it, and it scrolls. It's 500px tall by default. Set `max-height="none"` to let the sheet grow with the document, to at least 11in.
+
+The page sets the document's typography with the `--editor-page-*` custom properties, on the editor or any ancestor:
+
+| Property | What it sets |
+|---|---|
+| `--editor-page-font-family`, `-font-size`, `-line-height` | The document's text. The size defaults to 12pt. |
+| `--editor-page-text-indent` | First-line indent of ordinary paragraphs: those not in a list, table or quote, and not centered, right-aligned or indented. Use `3em`, the indent `firstLineIndent` saves. |
+| `--editor-page-text-align` | Alignment of paragraphs that don't set their own, including those in quotes |
+| `--editor-page-quote-line-height`, `-quote-margin` | Line spacing in a block quote (`normal` is single spaced), and the space above and below it |
+| `--editor-page-quote-indent-start`, `-quote-indent-end` | How far a block quote is inset on each side. 0.5in by default. |
+| `--editor-page-h1-size`, `-h1-weight`, `-h1-align`, `-h1-decoration` | Heading 1, and the same for `h2` to `h6`. A decoration of `underline` underlines it. |
+| `--editor-desk-color`, `--editor-page-bg`, `--editor-page-guide-color` | The background, the sheet, and the table guides |
+
+These properties style the editor only. They aren't saved in the HTML, and `print()` doesn't use them, so whatever renders the saved HTML needs the same styles.
+
+A table without a header row shows its cell edges as faint dotted guides, and `print()` draws no lines around its cells in this layout.
+
+An alignment control shows what's on the page, so **Justify** is pressed on a paragraph that's justified by default, and **Align left** saves `text-align: left` where the default is something else.
+
+::: live-code-demo
+
+```html
+<style>
+  .brief {
+    --editor-page-font-family: "Times New Roman", serif;
+    --editor-page-font-size: 12pt;
+    --editor-page-line-height: 2.33;
+    --editor-page-text-align: justify;
+    --editor-page-text-indent: 3em;
+    --editor-page-quote-line-height: normal;
+    --editor-page-quote-indent-start: 3em;
+    --editor-page-quote-indent-end: 3em;
+    --editor-page-h1-size: 12pt;
+    --editor-page-h1-weight: normal;
+    --editor-page-h1-align: center;
+    --editor-page-h2-size: 12pt;
+    --editor-page-h2-weight: normal;
+    --editor-page-h2-align: center;
+    --editor-page-h3-size: 12pt;
+    --editor-page-h3-weight: normal;
+    --editor-page-h3-decoration: underline;
+  }
+</style>
+<orb-rich-text class="brief" layout="paper" label="Brief" toolbar="blockType bold italic | firstLineIndent justifyLeft justifyFull | quote table pageBreak" value='<h1>MEMORANDUM IN SUPPORT</h1><h2>Argument</h2><h3>The findings are not supported</h3><p>The claimant filed an application for benefits and alleged that the condition began before the date last insured. The record shows continuing treatment.</p><blockquote><p>The evidence must be such that a reasonable mind might accept it as adequate to support a conclusion, and it must be weighed as a whole.</p></blockquote><table><tbody><tr><td>Exhibit 5F</td><td>Treatment notes</td></tr></tbody></table>'></orb-rich-text>
+```
+
+:::
+
+**Manual test:**
+- Switch the system between light and dark. The sheet and the background stay distinct and readable.
+- Narrow the window. The sheet narrows, its margins shrink, and nothing scrolls sideways.
 
 ### Lists and tasks
 
@@ -151,6 +255,16 @@ editor.colors = ["#1d4ed8", "#15803d", "#b91c1c", "#6b21a8", "#000000", "#ffffff
 
 :::
 
+Subscript and superscript (the `subscript` and `superscript` controls, also in **Format**) work like bold: on the selection, or on the text typed next. Text is one or the other, so turning one on turns the other off. They're saved as `<sub>` and `<sup>`.
+
+::: live-code-demo
+
+```html
+<orb-rich-text label="Subscript and superscript" toolbar="subscript superscript undo redo" value="<p>H<sub>2</sub>O, and the 1<sup>st</sup> exhibit.</p>"></orb-rich-text>
+```
+
+:::
+
 ### Markdown shortcuts
 
 Typing Markdown turns into formatting as you type. Each rule runs when the character that completes its syntax is typed.
@@ -190,6 +304,16 @@ The special characters control opens a grid of symbols, grouped by category, wit
 
 ```html
 <orb-rich-text label="Symbols" toolbar="specialCharacter emoji" value="<p>Put the caret after a word, then pick a symbol or an emoji.</p>"></orb-rich-text>
+```
+
+:::
+
+`quickCharacters` (`quick-characters`) lists characters the special characters picker shows first, under **Quick picks**, separated by spaces. A search hides them.
+
+::: live-code-demo
+
+```html
+<orb-rich-text label="Legal symbols" toolbar="specialCharacter" quick-characters="§ ¶ – — “ ”" value="<p>See 20 C.F.R. </p>"></orb-rich-text>
 ```
 
 :::
@@ -251,6 +375,35 @@ document.querySelector("#upload-demo").upload = (file) =>
 
 :::
 
+### Refusing media
+
+`refuse-media` (the `refuseMedia` property) turns off pictures, video, files, embeds and task checkboxes. The toolbar, More menu, menubar and shortcut list don't offer them, and pasted files, dropped files, pasted video links, and the task Markdown shortcut do nothing but report it. HTML that's pasted, dropped, imported or set from code loses its media and keeps its text, including a picture's caption. Turning the property on removes what's already there, and starts the undo history over. Tables and links still work.
+
+`orbMediaRefused` says what was turned away, so the page can tell the user:
+
+| `detail` | Value |
+|---|---|
+| `kinds` | Any of `image`, `video`, `file`, `embed` and `task` |
+| `source` | `paste`, `drop`, `keyboard` (a shortcut), `markdown` (a typing rule), or `content` (set from code, a template, an import or the HTML source) |
+| `files` | The refused files of a paste or drop, or an empty list |
+
+A picture that comes with copied text, as Office apps add to the clipboard, is dropped without a report.
+
+::: live-code-demo
+
+```html
+<orb-rich-text id="media-demo" label="No pictures or files" refuse-media placeholder="Paste or drop a picture here…"></orb-rich-text>
+<p id="media-output" role="status"></p>
+```
+
+```javascript
+document.querySelector("#media-demo").addEventListener("orbMediaRefused", (event) => {
+  document.querySelector("#media-output").textContent = `Not allowed here: ${event.detail.kinds.join(", ")}.`;
+});
+```
+
+:::
+
 ### Outline and contents
 
 Each heading gets an `id` from its text, so it can be linked to. Repeated headings get `-2`, `-3` and so on. The saved HTML keeps these ids.
@@ -279,7 +432,9 @@ The table of contents control inserts a list of the headings as links. It follow
 
 The `toolbar` prop lists the controls in order. Separate groups with `|`. A group that doesn't fit the width moves into a **More formatting** menu, where a select becomes a submenu. The default toolbar is long, so on a typical window some of its groups, such as the code language select, are under More formatting. Commands that aren't listed are still available from their keyboard shortcuts.
 
-Command ids: `undo`, `redo`, `blockType`, `quote`, `code`, `bold`, `italic`, `underline`, `strike`, `fontFamily`, `fontSize`, `color`, `background`, `clearFormatting`, `link`, `media`, `bulletList`, `orderedList`, `taskList`, `indent`, `outdent`, `listStyle`, `justifyLeft`, `justifyCenter`, `justifyRight`, `justifyFull`, `lineHeight`, `separator`, `specialCharacter`, `emoji`, `table`, `toc`, `tableRows`, `tableColumns`, `tableHeader`, `tableDelete`, `codeLanguage`.
+Command ids: `undo`, `redo`, `blockType`, `quote`, `code`, `bold`, `italic`, `underline`, `strike`, `fontFamily`, `fontSize`, `color`, `background`, `clearFormatting`, `link`, `media`, `bulletList`, `orderedList`, `taskList`, `indent`, `outdent`, `listStyle`, `justifyLeft`, `justifyCenter`, `justifyRight`, `justifyFull`, `lineHeight`, `separator`, `specialCharacter`, `emoji`, `table`, `toc`, `tableRows`, `tableColumns`, `tableHeader`, `tableDelete`, `codeLanguage`, `subscript`, `superscript`, `firstLineIndent`, `pageBreak`.
+
+The last four aren't in the default toolbar. List them in `toolbar` to show them.
 
 `listStyle` shows only in a list, and `codeLanguage` only in a code block.
 
@@ -544,6 +699,8 @@ Pasted content is cleaned on the way in. Bold, italic, underline and strikethrou
 
 Files pasted or dropped on the editor become figures, and a picture pasted inside a paragraph moves into a figure of its own.
 
+Copying within the editor keeps page breaks, first-line indents, subscripts and superscripts. When the selection has any of those, or in the paper layout, the editor puts its own saved HTML on the clipboard, without the styles the browser would copy from the page.
+
 Images are non-editable pieces that the caret can't go into. Click one to select it. Delete or Backspace then removes it, and the selection outline is never saved.
 
 ::: live-code-demo
@@ -711,7 +868,9 @@ document.querySelector("#mode-view").addEventListener("click", () => (editor.mod
 
 ### Import and export
 
-`exportAs(format)` returns the document as `html`, `text`, `markdown`, or `json`. Markdown keeps the structure: headings, lists and task lists, quotes, code blocks, tables, images, links and emphasis. Placeholders become `{{key}}`, and mentions and tags keep their names. Underline, colors, fonts and alignment aren't in Markdown, so they're dropped. JSON is a tree of the nodes.
+`exportAs(format)` returns the document as `html`, `text`, `markdown`, or `json`. Markdown keeps the structure: headings, lists and task lists, quotes, code blocks, tables, images, links and emphasis. Placeholders become `{{key}}`, and mentions and tags keep their names. Underline, colors, fonts, alignment, indents, and subscript and superscript aren't in Markdown, so they're dropped and their text is kept. JSON is a tree of the nodes.
+
+A page break is a form feed (`\f`) in text, `<!-- pagebreak -->` on its own line in Markdown, and a `{ "type": "pageBreak" }` node in JSON. Importing Markdown or text turns those back into page breaks.
 
 `importFrom(format, data)` replaces the document, or inserts at the caret with `{ replace: false }`, as one undo step. The formats are `html`, `text` (one paragraph per line) and `markdown`.
 
@@ -746,7 +905,7 @@ document.querySelector("#io-import").addEventListener("click", () =>
 
 ### Printing
 
-`print()` prints the document, and Ctrl+P does the same from the editor. Only the document is printed, not the page around it. The printed page uses letter size with one-inch margins.
+`print()` prints the document, and Ctrl+P does the same from the editor. Only the document is printed, not the page around it. The printed page uses letter size with one-inch margins, and each page break starts a new page. The printout has its own typography, not the paper layout's.
 
 ::: live-code-demo
 
@@ -762,7 +921,7 @@ document.querySelector("#print-button").addEventListener("click", () => document
 
 :::
 
-**Not in this version:** page setup, page breaks, headers and footers, DOCX import and export, a floating toolbar, the preview, suggest and comment modes, and `form-format`.
+**Not in this version:** page setup, showing where pages end as you type, headers and footers, footnotes, DOCX import and export, a floating toolbar, the preview, suggest and comment modes, and `form-format`.
 
 ### Keyboard
 
@@ -779,6 +938,7 @@ Shortcuts use Ctrl, or ⌘ on Apple devices.
 | Ctrl+Alt+1 to 6 | Headings 1 to 6. Pressing the current heading's shortcut returns it to a paragraph. |
 | Ctrl+Shift+7, 8, 9 | Numbered list, bulleted list, task list |
 | Ctrl+Alt+Enter | Check or uncheck the task the caret is in |
+| Ctrl+Shift+Enter | Page break |
 | Ctrl+Shift+L, E, R, J | Align left, center, right, justify |
 | Ctrl+[ and Ctrl+] | Outdent, indent |
 | Ctrl+/ | Show this list of shortcuts |
@@ -791,7 +951,7 @@ Shortcuts use Ctrl, or ⌘ on Apple devices.
 | Backspace at the start of a block | Joins it to the block before. In a list, outdents. In a quote, removes the quote. At the top, turns a heading into a paragraph. |
 | Backspace right after a checkbox or image | Removes it |
 | Delete at the end of a block | Joins the block after it |
-| Backspace or Delete with a selected image or rule | Removes it |
+| Backspace or Delete with a selected image, rule or page break | Removes it |
 | Tab, Shift+Tab (in a table) | Next or previous cell. Tab in the last cell adds a row. |
 | Tab, Shift+Tab (in a list or code block) | Indent or outdent the items or lines. Elsewhere Tab moves focus. |
 | Escape, then Tab | Leaves a list or code block instead of indenting. The next key goes back to normal. |
@@ -847,6 +1007,7 @@ With no text selected, a bold, italic or underline shortcut, or a color or font 
 - Clicking a `<label>` for the editor moves focus into the text, not to the first toolbar button.
 - The editor doesn't change focus when toolbar controls are clicked with the mouse, so the selection is kept.
 - Tab leaves a list or code block after Escape, so keyboard users never get stuck. The shortcut list explains this.
+- A page break is a `separator` named "Page break". The First-line indent, Subscript and Superscript toggles report `aria-pressed`.
 - Spellcheck is on by default. Set `spellcheck="false"` to turn it off.
 - The table size grid is a group of buttons, each named for its size, such as "2 by 3 table". Arrow keys move through it, and focus shows the size it would insert.
 - The outline is a `nav` of buttons, and the current section is marked with `aria-current`.

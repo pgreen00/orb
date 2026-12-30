@@ -13,6 +13,8 @@ import { closestBlock } from "./selection";
 export interface Plan {
   /** Whether the Enter is used up, so no new block follows. Only block rules do this. */
   replacesEnter: boolean;
+  /** Makes a task checkbox, which a media-refusing editor refuses */
+  task?: boolean;
   run: (root: HTMLElement, caret: Range) => Range | null;
 }
 
@@ -20,6 +22,7 @@ interface BlockRule {
   /** Matched against the whole text of a paragraph, from its start to the caret */
   match: RegExp;
   apply: (root: HTMLElement, at: Range, m: RegExpMatchArray) => Range | null;
+  task?: boolean;
 }
 
 interface InlineRule {
@@ -34,7 +37,7 @@ const TYPED_BLOCK_RULES: BlockRule[] = [
   { match: /^(#{1,6})$/, apply: (root, at, m) => setBlockType(root, at, `h${m[1].length}` as BlockType) },
   { match: /^[-*+]$/, apply: (root, at) => toggleList(root, at, "ul") },
   { match: /^(\d+)[.)]$/, apply: (root, at, m) => startAt(root, toggleList(root, at, "ol"), +m[1]) },
-  { match: /^(?:[-*+] )?\[( |x)\]$/i, apply: (root, at, m) => makeTask(root, at, m[1] !== " ") },
+  { match: /^(?:[-*+] )?\[( |x)\]$/i, apply: (root, at, m) => makeTask(root, at, m[1] !== " "), task: true },
   { match: /^>$/, apply: (root, at) => setQuote(root, at, true) },
 ];
 
@@ -97,6 +100,7 @@ function textRange(block: HTMLElement, from: number, to: number): Range {
 function blockPlan(rule: BlockRule, m: RegExpMatchArray, replacesEnter: boolean): Plan {
   return {
     replacesEnter,
+    task: rule.task,
     run(root, caret) {
       const marker = rangeBefore(closestBlock(caret.startContainer, root), caret);
       marker.deleteContents();

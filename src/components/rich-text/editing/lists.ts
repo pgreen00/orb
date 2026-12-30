@@ -1,4 +1,5 @@
 import { closestIn, isBlock, isTaskItem } from "./dom";
+import { PAGE_BREAK_SELECTOR } from "./schema";
 import { blocksIn } from "./blocks";
 import { keep, restore } from "./selection";
 
@@ -138,10 +139,18 @@ export function toggleList(root: HTMLElement, range: Range, type: ListType): Ran
     }
   }
   const loose = items.filter((item) => item.tagName !== "LI");
-  if (loose.length) {
+  // Blocks on either side of a page break get lists of their own, so nothing moves to another page
+  const breaks = Array.from(root.querySelectorAll(PAGE_BREAK_SELECTOR));
+  const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const pages: HTMLElement[][] = [];
+  loose.forEach((block, i) => {
+    if (i && !breaks.some((rule) => follows(loose[i - 1], rule) && follows(rule, block))) pages[pages.length - 1].push(block);
+    else pages.push([block]);
+  });
+  for (const blocks of pages) {
     const list = document.createElement(type);
-    loose[0].before(list);
-    for (const block of loose) {
+    blocks[0].before(list);
+    for (const block of blocks) {
       const item = document.createElement("li");
       if (block.style.textAlign) item.style.textAlign = block.style.textAlign;
       // Headings stay headings inside the item. Paragraphs become the item.

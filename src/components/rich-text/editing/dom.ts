@@ -1,4 +1,4 @@
-import { BLOCK_TAGS } from "./schema";
+import { BLOCK_TAGS, PAGE_BREAK_SELECTOR } from "./schema";
 
 export const isElement = (node: Node): node is Element => node.nodeType === Node.ELEMENT_NODE;
 export const isText = (node: Node): node is Text => node.nodeType === Node.TEXT_NODE;
@@ -7,6 +7,42 @@ export const isBlank = (text: string) => !/\S/.test(text);
 /** A paragraph, heading, list, rule and the like */
 export const isBlock = (node: Node): node is HTMLElement =>
   isElement(node) && BLOCK_TAGS.has(node.tagName);
+
+/** A page break, as the editor holds it: one piece, named for screen readers. The name isn't saved. */
+export function pageBreakElement(doc: Document = document): HTMLElement {
+  const rule = doc.createElement("hr");
+  rule.setAttribute("data-break", "page");
+  rule.setAttribute("contenteditable", "false");
+  rule.setAttribute("aria-label", "Page break");
+  return rule;
+}
+
+/** Text or anything that shows without it, so an emptied half of a split isn't kept */
+const shows = (node: Element) => !!node.textContent?.trim() || !!node.querySelector("br, img, hr, input, figure, table, nav");
+
+/**
+ * A page break can't be inside a list, a table or a quote. One that is, such as
+ * in pasted HTML, splits the list or quote around it, or follows the table or figure.
+ */
+export function liftPageBreaks(root: ParentNode & Node) {
+  for (const rule of Array.from(root.querySelectorAll(PAGE_BREAK_SELECTOR))) {
+    let whole: Element | null;
+    while ((whole = rule.parentElement?.closest("table, figure, nav") ?? null) && root.contains(whole)) whole.after(rule);
+    while (rule.parentNode !== root) {
+      const parent = rule.parentElement!;
+      const tail = parent.cloneNode(false) as Element;
+      while (rule.nextSibling) tail.append(rule.nextSibling);
+      // A numbered list carries on from where it was split
+      if (tail.tagName === "OL") {
+        const before = Array.from(parent.children).filter((child) => child.tagName === "LI").length;
+        tail.setAttribute("start", String(Number(parent.getAttribute("start") ?? 1) + before));
+      }
+      parent.after(rule);
+      if (shows(tail)) rule.after(tail);
+      if (!shows(parent)) parent.remove();
+    }
+  }
+}
 
 /** A list item that starts with a task checkbox */
 export function isTaskItem(el: Element): boolean {

@@ -1,4 +1,4 @@
-import { emptyCell, isBlock } from "./dom";
+import { emptyCell, isBlock, liftPageBreaks } from "./dom";
 import { specOf, STYLE_CHECKS, StyleProp } from "./schema";
 
 /**
@@ -10,6 +10,9 @@ const REMOVED_TAGS =
 
 /** Spaces, tabs and line breaks. Non-breaking spaces stay, since they're kept on purpose. */
 const COLLAPSIBLE = /[ \t\r\n\f]+/g;
+
+/** Starts the HTML the editor itself copies, whose spaces are kept as typed */
+export const OWN_COPY = "<!--orb-rich-text-->";
 
 /**
  * Parses HTML from outside the editor, such as pasted, imported or set from
@@ -41,7 +44,8 @@ export function sanitize(html: string): DocumentFragment {
   body.querySelectorAll<HTMLTableElement>("table").forEach(splitSpans);
 
   cleanTree(body);
-  collapseWhitespace(body);
+  collapseWhitespace(body, html.includes(OWN_COPY));
+  liftPageBreaks(body);
   const fragment = document.createDocumentFragment();
   fragment.append(...Array.from(body.childNodes));
   return fragment;
@@ -134,7 +138,8 @@ export function cleanElement(el: Element, replaced = new Map<Node, Node>(), runt
 /** Pasted text as text nodes, with line breaks as `<br>`, so it's never read as HTML. */
 export function textToFragment(text: string): DocumentFragment {
   const fragment = document.createDocumentFragment();
-  text.replace(/\r\n?/g, "\n").split("\n").forEach((line, i) => {
+  // A form feed, such as the one a page break leaves in plain text, isn't text to keep
+  text.replace(/\f/g, "").replace(/\r\n?/g, "\n").split("\n").forEach((line, i) => {
     if (i > 0) fragment.append(document.createElement("br"));
     if (line) fragment.append(document.createTextNode(line));
   });
@@ -226,14 +231,16 @@ function styleToTags(el: HTMLElement) {
 }
 
 /** Collapses runs of spaces in text, except in preformatted blocks, and drops spaces between blocks. */
-function collapseWhitespace(body: HTMLElement) {
+function collapseWhitespace(body: HTMLElement, keepSpaces = false) {
   const walker = body.ownerDocument.createTreeWalker(body, NodeFilter.SHOW_TEXT);
   const texts: Text[] = [];
   while (walker.nextNode()) texts.push(walker.currentNode as Text);
   for (const text of texts) {
     if (text.parentElement?.closest("pre")) continue;
-    text.data = text.data.replace(COLLAPSIBLE, " ");
+    if (!keepSpaces) text.data = text.data.replace(COLLAPSIBLE, " ");
     const { previousSibling: prev, nextSibling: next } = text;
-    if (text.data === " " && (!prev || isBlock(prev)) && (!next || isBlock(next))) text.remove();
+    // In the editor's own copy, only the line breaks a clipboard adds around tags are dropped
+    const spacing = keepSpaces ? /^\s*\n\s*$/.test(text.data) : text.data === " ";
+    if (spacing && (!prev || isBlock(prev)) && (!next || isBlock(next))) text.remove();
   }
 }

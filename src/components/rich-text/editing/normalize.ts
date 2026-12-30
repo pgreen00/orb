@@ -1,7 +1,7 @@
 import { cleanElement, cleanTree } from "./sanitize";
-import { emptyCell, isBlank, isBlock, isElement, isTaskItem, isText } from "./dom";
+import { emptyCell, isBlank, isBlock, isElement, isTaskItem, isText, liftPageBreaks } from "./dom";
 import { keep, restore, closestBlock, Boundaries } from "./selection";
-import { FORMAT_SELECTOR, isAtom, isFormat, isInlineAtom, specOf, TEXT_BLOCK_SELECTOR } from "./schema";
+import { FORMAT_SELECTOR, isAtom, isFormat, isInlineAtom, isPageBreak, PAGE_BREAK_SELECTOR, specOf, TEXT_BLOCK_SELECTOR } from "./schema";
 
 type Container = Element | DocumentFragment;
 
@@ -23,6 +23,8 @@ const isEmptyBlock = (el: Element) => isBlank(el.textContent ?? "") && !el.query
  */
 export function normalize(root: Container, { output = false } = {}) {
   cleanTree(root, new Map(), true);
+  // Before the tables are tidied, which would drop a page break in a cell
+  liftPageBreaks(root);
   unwrapBlocksInText(root);
   fixLists(root);
   fixQuotes(root);
@@ -118,6 +120,7 @@ export function markPieces(root: Container) {
   for (const el of Array.from(root.querySelectorAll("*"))) {
     if (isAtom(el)) el.setAttribute("contenteditable", "false");
   }
+  for (const rule of Array.from(root.querySelectorAll(PAGE_BREAK_SELECTOR))) rule.setAttribute("aria-label", "Page break");
   // A figure is a piece, but its caption is typed in
   for (const caption of Array.from(root.querySelectorAll("figcaption"))) caption.setAttribute("contenteditable", "true");
   for (const box of Array.from(root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))) {
@@ -355,6 +358,7 @@ function stripRuntime(root: Container) {
   root.querySelectorAll("[contenteditable]").forEach((el) => el.removeAttribute("contenteditable"));
   root.querySelectorAll("[data-selected]").forEach((el) => el.removeAttribute("data-selected"));
   root.querySelectorAll("[data-unknown]").forEach((el) => el.removeAttribute("data-unknown"));
+  root.querySelectorAll("hr[aria-label]").forEach((el) => el.removeAttribute("aria-label"));
 }
 
 /**
@@ -422,11 +426,11 @@ function appendMerged(parent: Node, node: Node) {
   else parent.appendChild(node);
 }
 
-/** The text as readers see it: a line per block, and line breaks kept */
-function plainText(root: Element): string {
+/** The text as readers see it: a line per block, line breaks kept, and a form feed where a new page starts */
+export function plainText(root: Element): string {
   let text = "";
   const newline = () => {
-    if (text && !text.endsWith("\n")) text += "\n";
+    if (text && !/[\n\f]$/.test(text)) text += "\n";
   };
   const walk = (node: Node) => {
     if (isText(node)) {
@@ -436,6 +440,11 @@ function plainText(root: Element): string {
     if (!isElement(node)) return;
     if (node.tagName === "BR") {
       text += "\n";
+      return;
+    }
+    if (isPageBreak(node)) {
+      newline();
+      text += "\f";
       return;
     }
     const block = isBlock(node);
