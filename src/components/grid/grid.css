@@ -34,7 +34,7 @@
  * @prop --grid-max-width: Largest width of the grid, before it scrolls sideways. The grid fills its container, and its content never makes the container wider, so give it a width in a container that sizes to its content.
  * @prop --grid-max-height: Largest height of the grid, before it scrolls. `sticky-header` needs it.
  * @prop --grid-min-width: Smallest width of the grid's content, not of the grid. A wider minimum than the grid scrolls sideways.
- * @prop --grid-sticky-top: How far below the top of the grid the sticky header sticks
+ * @prop --grid-sticky-top: How far below the top of the grid the sticky header sticks. With `document-scroll`, how far below the top of the screen, which defaults to the height of the page's header and subheader.
  * @prop --grid-tree-indent: How far each level of a tree grid is indented
  * @prop --grid-card-gap: Space between cards, when the rows show as cards
  * @prop --grid-card-radius: Corners of cards, when the rows show as cards
@@ -81,6 +81,7 @@
   --_sticky-position: initial;
   --_sticky-start: initial;
   --_sticky-z: initial;
+  --_head-height: initial;
   --_text-display: initial;
   --_text-overflow: initial;
   --_text-ellipsis: initial;
@@ -361,6 +362,45 @@
   position: sticky;
   top: calc(var(--grid-sticky-top, 0px) + var(--_head-top, 0px));
   z-index: 2;
+}
+
+/* The page scrolls instead of the grid. A scroll box would keep the sticky
+   header from sticking to the screen. The page's side of this is in the
+   landmark styles. */
+:host([document-scroll]) {
+  overflow: visible;
+  max-width: none;
+  max-height: none;
+  /* A stretched grid would share the extra height among its rows */
+  align-content: start;
+}
+
+/* The columns widen the page once they can't shrink. Cards never need to. */
+:host([document-scroll]:not(:state(cards))) {
+  contain: none;
+}
+
+:host([document-scroll][sticky-header]) .head {
+  top: calc(var(--grid-sticky-top, var(--top-height, 0px)) + var(--_head-top, 0px));
+}
+
+/* Focus and `scrollIntoView` clear the sticky header and the page's footer */
+:host([document-scroll]) .body,
+:host([document-scroll]) .body > slot::slotted(*),
+:host([document-scroll]) .body .lead-cell,
+:host([document-scroll]) .body .lead-cell * {
+  scroll-margin-block-end: var(--foot-height, 0px);
+}
+
+:host([document-scroll][sticky-header]) .body,
+:host([document-scroll][sticky-header]) .body > slot::slotted(*),
+:host([document-scroll][sticky-header]) .body .lead-cell,
+:host([document-scroll][sticky-header]) .body .lead-cell * {
+  scroll-margin-block-start: calc(var(--grid-sticky-top, var(--top-height, 0px)) + var(--_head-height, 0px));
+}
+
+:host([document-scroll][sticky-column]) .body > slot::slotted(*) {
+  scroll-margin-inline-start: var(--_stick-end, 0px);
 }
 
 /* The lead columns and the first column stay at the start while the grid

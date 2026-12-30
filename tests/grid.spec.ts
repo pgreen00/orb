@@ -117,6 +117,89 @@ const focusedRowName = (page: Page) =>
     return row?.querySelector("slot")?.assignedElements()[0]?.textContent?.trim() ?? null;
   });
 
+test.describe("orb-grid document-scroll", () => {
+  /** A page of landmarks with the grid as its main content */
+  const open = async (page: Page, rows: number, width = 800) => {
+    await page.setViewportSize({ width, height: 600 });
+    await mount(page, "");
+    await page.evaluate((count) => {
+      const body = Array.from(
+        { length: count },
+        (_, i) =>
+          `<orb-cell style="white-space: nowrap">Product number ${i}</orb-cell><orb-cell style="white-space: nowrap">A reasonably long description of product number ${i}, which stays on one line</orb-cell><orb-cell style="white-space: nowrap">Some notes about it, for product ${i}</orb-cell>`,
+      ).join("");
+      document.body.innerHTML = `
+        <header>Title</header>
+        <orb-grid document-scroll sticky-header layout="auto" data-landmark="main" style="grid-area: main" aria-label="Products">
+          <orb-cell section="head">Name</orb-cell>
+          <orb-cell section="head">Description</orb-cell>
+          <orb-cell section="head">Notes</orb-cell>
+          ${body}
+        </orb-grid>
+        <footer>Pages</footer>`;
+    }, rows);
+    await expect(page.locator("orb-grid [role='row']").first()).toBeAttached();
+  };
+
+  const box = (page: Page, selector: string) =>
+    page.locator(selector).first().evaluate((el) => {
+      const { top, bottom, left, width, height } = el.getBoundingClientRect();
+      return { top, bottom, left, width, height };
+    });
+
+  const scrollWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth);
+  const isCards = (page: Page) => grid(page).evaluate((el) => el.matches(":state(cards)"));
+
+  test("rows keep their height when they don't fill the page", async ({ page }) => {
+    await open(page, 1);
+    expect((await box(page, "orb-cell[section='head']")).height).toBeLessThan(60);
+    expect((await box(page, "orb-cell:not([section='head'])")).height).toBeLessThan(60);
+  });
+
+  test("the header rows stick below the page's header", async ({ page }) => {
+    await open(page, 60);
+    await page.evaluate(() => scrollTo(0, 500));
+    await expect.poll(async () => Math.round((await box(page, "orb-cell[section='head']")).top)).toBe(64);
+  });
+
+  test("columns that don't fit scroll the page, and the bars stay put", async ({ page }) => {
+    await open(page, 3);
+    await expect.poll(() => scrollWidth(page)).toBeGreaterThan(800);
+    await page.evaluate(() => scrollTo(10000, 0));
+    await expect.poll(async () => (await box(page, "body > header")).left).toBeCloseTo(0, 0);
+    expect((await box(page, "body > header")).width).toBeLessThanOrEqual(800);
+    expect((await box(page, "body > footer")).left).toBeCloseTo(0, 0);
+  });
+
+  test("rows still turn into cards on a narrow screen, and back", async ({ page }) => {
+    await open(page, 3);
+    await expect.poll(() => scrollWidth(page)).toBeGreaterThan(800);
+    await page.setViewportSize({ width: 480, height: 600 });
+    await expect.poll(() => isCards(page)).toBe(true);
+    await expect.poll(() => scrollWidth(page)).toBe(480);
+    await page.setViewportSize({ width: 800, height: 600 });
+    await expect.poll(() => isCards(page)).toBe(false);
+  });
+
+  test("a focused cell clears the header rows and the footer", async ({ page }) => {
+    await open(page, 60);
+    await activate(page, 0);
+    for (let i = 0; i < 30; i++) await page.keyboard.press("ArrowDown");
+    const focused = () => box(page, "orb-cell:focus");
+    const footerTop = (await box(page, "body > footer")).top;
+    expect((await focused()).bottom).toBeLessThanOrEqual(footerTop + 1);
+    for (let i = 0; i < 20; i++) await page.keyboard.press("ArrowUp");
+    const headBottom = (await box(page, "orb-cell[section='head']")).bottom;
+    expect((await focused()).top).toBeGreaterThanOrEqual(headBottom - 1);
+  });
+
+  test("without the attribute, the page doesn't widen", async ({ page }) => {
+    await open(page, 3);
+    await grid(page).evaluate((el) => el.removeAttribute("document-scroll"));
+    await expect.poll(() => scrollWidth(page)).toBe(800);
+  });
+});
+
 test.describe("orb-grid layout", () => {
   // A table whose columns don't fit a phone, in a box the grid is supposed to
   // fill. Long values make each column's minimum wide: about 1100px in all,

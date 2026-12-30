@@ -99,7 +99,7 @@ body {
     border-bottom: solid 1px var(--border-color);
   }
 
-  &>main {
+  &>:is(main,[data-landmark=main]) {
     grid-area: main;
     box-sizing: border-box;
     min-width: 0;
@@ -139,5 +139,20 @@ body {
     &>[data-landmark=sidebar] {
       display: none;
     }
+  }
+}
+
+html:where(:has(orb-grid[document-scroll]:not(:state(cards)))) {
+  overflow-x: auto;
+  container-type: inline-size;
+}
+
+body:has(orb-grid[document-scroll]:not(:state(cards))) {
+  grid-template-columns: auto minmax(min-content, 1fr);
+  min-width: min-content;
+
+  &> :is(header, footer, [data-landmark=banner], [data-landmark=subheader]) {
+    inset-inline-start: 0;
+    width: 100cqw;
   }
 }

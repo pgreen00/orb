@@ -689,7 +689,8 @@ export class Grid {
 
   /**
    * The header rows stay at the top while the grid scrolls. The grid scrolls
-   * inside its own box, so give it a `--grid-max-height`.
+   * inside its own box, so give it a `--grid-max-height`, or set
+   * `document-scroll`.
    */
   @Prop({ reflect: true }) stickyHeader = false;
 
@@ -698,6 +699,16 @@ export class Grid {
    * at the start while the grid scrolls sideways.
    */
   @Prop({ reflect: true }) stickyColumn = false;
+
+  /**
+   * The page scrolls instead of the grid, for a grid that's the page's main
+   * content. A sticky header sticks below the page's header and subheader, and
+   * columns that don't fit make the page scroll sideways. Rows keep their own
+   * height when the grid is taller than they are. `--grid-max-width` and
+   * `--grid-max-height` don't apply. With `layout="auto"`, `card-breakpoint` is
+   * compared with the page's width, less the sidebar's.
+   */
+  @Prop({ reflect: true }) documentScroll = false;
 
   /** Cells with `row-header` take the header tint, so they read as labels. */
   @Prop({ reflect: true }) rowHeaders = false;
@@ -928,8 +939,11 @@ export class Grid {
   private cardMode = false;
   /** The grid's width, for `layout="auto"` */
   private width = 0;
-  private layoutObserver = new ResizeObserver(([entry]) => {
-    this.width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
+  private layoutObserver = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.target !== this.host) continue;
+      this.width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
+    }
     // Next frame, since switching resizes the grid, which would loop here
     requestAnimationFrame(() => this.updateLayout());
   });
@@ -1042,7 +1056,7 @@ export class Grid {
   }
 
   componentDidLoad() {
-    this.layoutObserver.observe(this.host);
+    this.observeLayout();
     // The pagination may come after the grid in the page, so it might not
     // have been found when the grid connected.
     if (this.pagination && !this.paginator) this.bindPaginator();
@@ -1180,11 +1194,34 @@ export class Grid {
     this.updateLayout();
   }
 
-  /** Switches between the table and the cards, from `layout` and the grid's width */
+  @Watch("documentScroll")
+  onDocumentScrollChange() {
+    this.observeLayout();
+    this.updateLayout();
+  }
+
+  private observeLayout() {
+    this.layoutObserver.observe(this.host);
+    if (this.documentScroll) this.layoutObserver.observe(document.documentElement);
+    else this.layoutObserver.unobserve(document.documentElement);
+  }
+
+  /**
+   * The width `layout="auto"` goes by. With `document-scroll`, the columns
+   * widen the grid, so its own width would never fall below the breakpoint.
+   */
+  private layoutWidth() {
+    if (!this.documentScroll) return this.width;
+    const sidebar = document.querySelector<HTMLElement>('body > [data-landmark="sidebar"]');
+    return document.documentElement.clientWidth - (sidebar?.offsetWidth ?? 0);
+  }
+
+  /** Switches between the table and the cards, from `layout` and the width */
   private updateLayout() {
     const named = { sm: 640, md: 768, lg: 1024, xl: 1280 }[String(this.cardBreakpoint)];
     const breakpoint = named ?? (Number.parseFloat(String(this.cardBreakpoint)) || 0);
-    const cards = this.layout === "cards" || (this.layout === "auto" && this.width > 0 && this.width < breakpoint);
+    const width = this.layoutWidth();
+    const cards = this.layout === "cards" || (this.layout === "auto" && width > 0 && width < breakpoint);
     if (cards === this.cardMode) return;
     this.cardMode = cards;
     toggleState(this.internals.states, "cards", cards);
@@ -1307,6 +1344,7 @@ export class Grid {
     // Nothing sticks in cards
     if ((!this.stickyHeader && !this.stickyColumn) || this.cardMode) {
       this.setHostValue("scroll-padding-block-start", "");
+      this.setHostValue("--_head-height", "");
       return;
     }
     if (this.stickyHeader) {
@@ -1349,8 +1387,12 @@ export class Grid {
       }
       // Scrolling to a cell leaves room for the header
       this.setHostValue("scroll-padding-block-start", `calc(var(--grid-sticky-top, 0px) + ${startOf(this.headTracks)}px)`);
+      // With `document-scroll` the grid isn't the scroller, so cells use this
+      // as a scroll margin instead
+      this.setHostValue("--_head-height", `${startOf(this.headTracks)}px`);
     } else {
       this.setHostValue("scroll-padding-block-start", "");
+      this.setHostValue("--_head-height", "");
     }
     if (this.stickyColumn) {
       const sizes = computed.gridTemplateColumns.split(" ").map(parseFloat);

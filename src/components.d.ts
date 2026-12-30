@@ -1353,6 +1353,11 @@ export namespace Components {
          */
         "density": "compact" | "default" | "comfortable";
         /**
+          * The page scrolls instead of the grid, for a grid that's the page's main content. A sticky header sticks below the page's header and subheader, and columns that don't fit make the page scroll sideways. Rows keep their own height when the grid is taller than they are. `--grid-max-width` and `--grid-max-height` don't apply. With `layout="auto"`, `card-breakpoint` is compared with the page's width, less the sidebar's.
+          * @default false
+         */
+        "documentScroll": boolean;
+        /**
           * Expands every row in a tree grid that has children, including rows on other pages. Rows with `expandable` and no children yet stay collapsed. Doesn't emit `orbRowExpand`, the same as setting `expanded` in the markup.
          */
         "expandAll": () => Promise<void>;
@@ -1462,7 +1467,7 @@ export namespace Components {
          */
         "stickyColumn": boolean;
         /**
-          * The header rows stay at the top while the grid scrolls. The grid scrolls inside its own box, so give it a `--grid-max-height`.
+          * The header rows stay at the top while the grid scrolls. The grid scrolls inside its own box, so give it a `--grid-max-height`, or set `document-scroll`.
           * @default false
          */
         "stickyHeader": boolean;
@@ -5862,6 +5867,11 @@ declare namespace LocalJSX {
          */
         "disabled"?: boolean;
         /**
+          * The page scrolls instead of the grid, for a grid that's the page's main content. A sticky header sticks below the page's header and subheader, and columns that don't fit make the page scroll sideways. Rows keep their own height when the grid is taller than they are. `--grid-max-width` and `--grid-max-height` don't apply. With `layout="auto"`, `card-breakpoint` is compared with the page's width, less the sidebar's.
+          * @default false
+         */
+        "documentScroll"?: boolean;
+        /**
           * Columns without a `width` share the space equally, instead of sizing to their content, so they don't shift as the content changes.
           * @default false
          */
@@ -5983,7 +5993,7 @@ declare namespace LocalJSX {
          */
         "stickyColumn"?: boolean;
         /**
-          * The header rows stay at the top while the grid scrolls. The grid scrolls inside its own box, so give it a `--grid-max-height`.
+          * The header rows stay at the top while the grid scrolls. The grid scrolls inside its own box, so give it a `--grid-max-height`, or set `document-scroll`.
           * @default false
          */
         "stickyHeader"?: boolean;
@@ -7726,6 +7736,7 @@ declare namespace LocalJSX {
         "truncate": boolean;
         "stickyHeader": boolean;
         "stickyColumn": boolean;
+        "documentScroll": boolean;
         "rowHeaders": boolean;
         "serverSide": boolean;
         "allMatchingSelected": boolean;

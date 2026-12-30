@@ -879,6 +879,25 @@ Set `width` on a header cell to size its column, and `align` or `numeric` to ali
 - Striped rows stay striped in the sticky columns.
 - Press Down and Right with the keyboard. The focused cell scrolls into view, and isn't hidden under the sticky header or column.
 
+### Scrolling With the Page
+
+When the grid is the page's main content, set `document-scroll` and the page scrolls instead of the grid. With `sticky-header`, the header rows stick below the page's header and subheader. Columns that don't fit make the page scroll sideways, and the header, subheader, and footer stay on screen. A sidebar scrolls away sideways. Rows keep their own height while there are too few to fill the page, such as while they load. The [server-side demo](/demos/products/) is laid out this way.
+
+```html
+<body>
+  <header>…</header>
+  <orb-grid document-scroll sticky-header data-landmark="main" aria-label="Products">…</orb-grid>
+  <footer>…</footer>
+</body>
+```
+
+The page's part of this comes from `orb.css`, and expects its [landmarks](/css-utilities/). `--grid-max-width` and `--grid-max-height` don't apply.
+
+**Manual test:**
+- Scroll down the page. The header rows stay below the page's header.
+- Narrow the window until the columns don't fit, and scroll sideways. The page's header and footer stay put.
+- Press Down with the keyboard. The focused cell isn't hidden under the header rows or the footer.
+
 ### Cards on Small Screens
 
 With `layout="auto"`, the grid shows each row as a card while it's narrower than `card-breakpoint`, which is 640 pixels by default. Each cell is on its own line, with its column's name at the start and its content at the end. A row's drag handle and details toggle go on the card's first line. The header cells become a row of chips above the cards. `layout="cards"` always shows cards, and `layout="table"`, the default, never does.
